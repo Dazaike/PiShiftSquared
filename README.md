@@ -29,10 +29,12 @@ PiShift² is a Windows desktop app for the [omp](https://github.com/can1357/oh-m
 
 `idiot-proof`
 
-1. Download `PiShiftSquared-0.1.0-windows-x64.zip` from the latest release and extract it.
-2. Double-click `PiShiftSquared.cmd`.
+1. Download `PiShiftSquared-0.1.0-Setup.exe` from the latest release.
+2. Run it. It installs for your user, adds a PiShift² shortcut and opens the app.
 
-The exe is not signed, so Windows may ask if you are sure. You are. Double-clicking `PiShiftSquared.exe` instead opens the app without the bridge, and then it has nobody to talk to. Use the `.cmd`.
+The setup is not signed, so Windows may ask if you are sure. You are.
+
+Allergic to installers? Take `PiShiftSquared-0.1.0-windows-x64.zip`, extract it and double-click `PiShiftSquared.cmd`. Not the `.exe` inside. That opens the app without the bridge, and then it has nobody to talk to.
 
 ## Build it yourself
 
