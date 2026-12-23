@@ -49,7 +49,7 @@ powershell -ExecutionPolicy Bypass -File webchat/native.ps1 -Dev
 
 The first build is long. Go outside.
 
-Changed the bridge? Prove you did not break it:
+Changed the bridge?
 
 ```powershell
 bun install
