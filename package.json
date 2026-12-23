@@ -1,0 +1,15 @@
+{
+  "name": "PiShiftSquared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "bridge": "bun webchat/server.ts",
+    "typecheck": "tsc --noEmit -p webchat/tsconfig.json",
+    "test": "bun test webchat/bridge.test.ts webchat/history.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "24.13.3",
+    "typescript": "5.9.3"
+  }
+}

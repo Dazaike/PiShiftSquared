@@ -1,0 +1,7 @@
+#:schema ../plugin.schema.json
+id = "plan"
+name = "Plan"
+version = "0.1.0"
+contract = "1.15"
+description = "A plan up for approval, or approved earlier, in a side panel tab of its own"
+entry = "init.js"

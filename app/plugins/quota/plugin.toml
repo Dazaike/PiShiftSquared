@@ -1,0 +1,7 @@
+#:schema ../plugin.schema.json
+id = "quota"
+name = "Usage quotas"
+version = "0.1.0"
+contract = "1.15"
+description = "Each provider account's usage quotas in a side panel tab"
+entry = "init.js"

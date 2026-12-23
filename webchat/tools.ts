@@ -1,0 +1,267 @@
+/** omp tool calls and results in the names and shapes OpenCode's tool cards read. */
+
+import { parseAskForm, toQuestionAnswers, toQuestions } from "./ask";
+import { textOf, type FileDiff, type Metadata, type OmpToolResult, type ToolContent } from "./wire";
+
+export interface ToolView {
+  name: string;
+  input: Metadata;
+}
+
+interface EditResult {
+  path?: string;
+  diff?: string;
+  op?: string;
+}
+
+interface ToolDetails extends EditResult {
+  perFileResults?: EditResult[];
+  truncation?: unknown;
+  truncated?: boolean;
+  meta?: { truncation?: unknown };
+  matchCount?: number;
+  fileCount?: number;
+  exitCode?: number;
+  timedOut?: boolean;
+  /** Set once omp has moved the command to the background. */
+  async?: { jobId?: string; state?: string };
+  phases?: { tasks?: { status?: string }[] }[];
+  answers?: { name?: string; answer?: unknown }[];
+}
+
+const DIFF_LINE = /^([ +-])\s*(\d+)\|(.*)$/;
+const READ_SELECTOR = /:(raw|conflicts|-\d+|\d+(?:[-+]\d*)?(?:,\d+(?:[-+]\d*)?)*)$/;
+const HASHLINE_HEADER = /^\[([^\]\n#]+)(?:#[0-9A-F]{4})?\]\s*$/gm;
+const PATCH_HEADER = /^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm;
+
+/** Turn omp's numbered diff (`-4|old`, `+4|new`, ` 3|context`) into a unified diff. */
+export function unifiedDiff(file: string, diff: string): { patch: string; additions: number; deletions: number } {
+  let patch = `--- a/${file}\n+++ b/${file}\n`;
+  let additions = 0;
+  let deletions = 0;
+  let body = "";
+  let oldStart = 0;
+  let newNumber = 0;
+  let oldCount = 0;
+  let newCount = 0;
+  let contextCount = 0;
+
+  const flush = (): void => {
+    if (!body) return;
+    // Lines added minus removed by the earlier hunks.
+    const delta = additions - deletions;
+    let from = oldStart;
+    let to: number;
+    if (oldCount === 0) {
+      to = newNumber;
+      from = to - delta - 1;
+    } else to = from + delta - (newCount === 0 ? 1 : 0);
+    patch += `@@ -${from},${oldCount} +${to},${newCount} @@\n${body}`;
+    additions += newCount - contextCount;
+    deletions += oldCount - contextCount;
+    body = "";
+    oldStart = newNumber = oldCount = newCount = contextCount = 0;
+  };
+
+  for (const line of diff.split("\n")) {
+    const match = DIFF_LINE.exec(line.endsWith("\r") ? line.slice(0, -1) : line);
+    if (!match) {
+      flush();
+      continue;
+    }
+    const [, sign, number, text] = match;
+    if (sign === "+") {
+      newNumber ||= Number(number);
+      newCount++;
+    } else {
+      oldStart ||= Number(number);
+      oldCount++;
+      if (sign === " ") {
+        newCount++;
+        contextCount++;
+      }
+    }
+    body += `${sign}${text}\n`;
+  }
+  flush();
+  return { patch, additions, deletions };
+}
+
+export function fileDiffs(details: unknown): FileDiff[] {
+  const result = (details ?? {}) as ToolDetails;
+  const entries = result.perFileResults ?? [result];
+  const files: FileDiff[] = [];
+  for (const entry of entries) {
+    if (!entry.diff || !entry.path) continue;
+    files.push({
+      file: entry.path,
+      ...unifiedDiff(entry.path, entry.diff),
+      status: entry.op === "create" ? "added" : entry.op === "delete" ? "deleted" : "modified",
+    });
+  }
+  return files;
+}
+
+function editTargets(args: Metadata): string[] {
+  if (typeof args.path === "string") return [args.path];
+  if (typeof args.input !== "string") return [];
+  const paths = new Set<string>();
+  for (const pattern of [HASHLINE_HEADER, PATCH_HEADER]) {
+    for (const match of args.input.matchAll(pattern)) paths.add(match[1]!.trim());
+  }
+  return [...paths];
+}
+
+function readInput(path: string): Metadata {
+  let offset: number | undefined;
+  let limit: number | undefined;
+  for (;;) {
+    const match = READ_SELECTOR.exec(path);
+    // Index 1 is a drive colon, never a selector.
+    if (!match || match.index <= 1) break;
+    const range = /^(\d+)(?:([-+])(\d*))?/.exec(match[1]!);
+    if (range) {
+      const [, start, operator, end] = range;
+      offset = Number(start);
+      if (!operator) limit = 1;
+      else if (end) limit = operator === "+" ? Number(end) : Number(end) - offset + 1;
+      else limit = undefined;
+    }
+    path = path.slice(0, match.index);
+  }
+  return { path, ...(offset !== undefined && { offset }), ...(limit !== undefined && { limit }) };
+}
+
+/** Drop omp's intent field and the explicit nulls some providers send. */
+function cleanArgs(args: Metadata): Metadata {
+  const out: Metadata = {};
+  for (const [key, value] of Object.entries(args)) if (key !== "i" && value !== null) out[key] = value;
+  return out;
+}
+
+export function describeTool(
+  ompName: string,
+  rawArgs: Metadata | undefined,
+  context: { cwd: string; intent?: string; details?: unknown },
+): ToolView {
+  const args = cleanArgs(rawArgs ?? {});
+  const intent = typeof rawArgs?.i === "string" ? rawArgs.i : context.intent;
+  const details = context.details as ToolDetails | undefined;
+  switch (ompName) {
+    case "read":
+      return { name: "read", input: readInput(String(args.path ?? "")) };
+    case "grep":
+      return { name: "grep", input: { pattern: args.pattern, ...(args.path !== undefined && { path: args.path }) } };
+    case "glob":
+      return { name: "glob", input: { pattern: args.path ?? "." } };
+    case "bash":
+      return {
+        name: "shell",
+        input: {
+          command: args.command ?? "",
+          workdir: args.cwd ?? context.cwd,
+          ...(intent && { description: intent }),
+        },
+      };
+    case "eval":
+      return {
+        name: "shell",
+        input: {
+          command: args.code ?? "",
+          description: intent || [args.language, args.title].filter(Boolean).join(": "),
+          language: args.language ?? "eval",
+        },
+      };
+    case "write":
+      return { name: "write", input: { path: args.path, content: args.content ?? "" } };
+    case "edit":
+    case "ast_edit": {
+      const files = fileDiffs(details);
+      // `ast_edit` previews carry no diff, so it only becomes an edit card when one arrives.
+      if (ompName === "ast_edit" && !files.length) break;
+      const targets = files.length ? files.map((file) => file.file) : editTargets(args);
+      if (targets.length > 1) return { name: "patch", input: { patchText: args.input ?? "" } };
+      return { name: "edit", input: { path: targets[0] ?? "", oldString: "", newString: "" } };
+    }
+    case "task": {
+      const tasks = (Array.isArray(args.tasks) ? args.tasks : [args]) as { name?: string; agent?: string; task?: string }[];
+      return {
+        name: "subagent",
+        input: {
+          agent: tasks[0]?.agent ?? "task",
+          description: tasks.map((task) => task.name ?? task.task?.split("\n")[0] ?? "task").join(", "),
+          prompt: args.context ?? tasks[0]?.task ?? "",
+        },
+      };
+    }
+    case "web_search":
+      return { name: "websearch", input: { query: args.query } };
+    case "ask":
+      return { name: "question", input: { questions: toQuestions(parseAskForm(String(args.html ?? ""))) } };
+    case "todo": {
+      const tasks = details?.phases?.flatMap((phase) => phase.tasks ?? []);
+      const description = tasks
+        ? `${tasks.filter((task) => task.status === "completed").length}/${tasks.length} done`
+        : String(args.op ?? "todo");
+      return { name: "todo", input: { description } };
+    }
+  }
+  if (ompName.startsWith("mcp__")) {
+    return { name: ompName.slice(5).replace("_", "."), input: args };
+  }
+  return { name: ompName, input: intent ? { description: intent, ...args } : args };
+}
+
+export function toolMetadata(
+  ompName: string,
+  args: Metadata | undefined,
+  result: OmpToolResult | undefined,
+  running: boolean,
+): Metadata {
+  const details = (result?.details ?? {}) as ToolDetails;
+  const truncated = Boolean(details.truncated || details.truncation || details.meta?.truncation);
+  switch (ompName) {
+    case "read":
+      return { truncated };
+    case "grep":
+      return { matches: details.matchCount ?? 0, truncated };
+    case "glob":
+      return { count: details.fileCount ?? 0, truncated };
+    case "bash":
+    case "eval":
+      return {
+        status: running ? "running" : details.timedOut ? "timeout" : "exited",
+        ...(!running && { exit: details.exitCode ?? 0 }),
+        output: textOf(result?.content),
+        truncated,
+        // Moved to the background: this result is only a preview, and the job goes on.
+        ...(!running && details.async && { job: details.async.jobId }),
+      };
+    case "edit":
+    case "ast_edit": {
+      const files = fileDiffs(details);
+      return files.length ? { files } : {};
+    }
+    case "task":
+      return { status: running ? "running" : "completed" };
+    case "ask":
+      return details.answers
+        ? { answers: toQuestionAnswers(parseAskForm(String(args?.html ?? "")), details.answers) }
+        : {};
+    default:
+      return {};
+  }
+}
+
+/** Tool result content for the UI; the schema requires at least one item. */
+export function toolContent(result: OmpToolResult | undefined): ToolContent[] {
+  const content: ToolContent[] = [];
+  for (const block of result?.content ?? []) {
+    if (block.type === "text") content.push({ type: "text", text: block.text ?? "" });
+    else if (block.type === "image" && block.data && !block.data.startsWith("blob:")) {
+      const mime = block.mimeType ?? "image/png";
+      content.push({ type: "file", uri: `data:${mime};base64,${block.data}`, mime });
+    }
+  }
+  return content.length ? content : [{ type: "text", text: "" }];
+}

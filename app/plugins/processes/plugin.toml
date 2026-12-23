@@ -1,0 +1,7 @@
+#:schema ../plugin.schema.json
+id = "processes"
+name = "Processes"
+version = "0.1.0"
+contract = "1.15"
+description = "Everything the agents have running, chat by chat, with its memory and a way to stop it"
+entry = "init.js"

@@ -1,0 +1,7 @@
+#:schema ../plugin.schema.json
+id = "todo"
+name = "To-do"
+version = "0.1.0"
+contract = "1.22"
+description = "The session's to-do list in the sidebar, above Usage"
+entry = "init.js"

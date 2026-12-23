@@ -1,0 +1,7 @@
+#:schema ../plugin.schema.json
+id = "jobs"
+name = "Agents"
+version = "0.1.0"
+contract = "1.15"
+description = "A session's subagents, each opening as a chat, and its background jobs with their live output"
+entry = "init.js"

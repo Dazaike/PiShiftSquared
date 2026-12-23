@@ -1,0 +1,7 @@
+#:schema ../plugin.schema.json
+id = "shelllog"
+name = "Terminal"
+version = "0.2.0"
+contract = "1.23"
+description = "The chat as omp's terminal shows it, live and read-only, in a side panel tab"
+entry = "init.js"
