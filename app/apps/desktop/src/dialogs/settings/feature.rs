@@ -4,7 +4,7 @@
 use super::{SETTINGS_PAGES, SETTINGS_SCREEN};
 use opencode_feature_settings::{
     ABOUT_NOTICES_OVERLAY_ID, OVERLAY_ID, Scheme, Settings, THEME_PICKER_OVERLAY_ID, change_settings, pages, set_fold_user,
-    set_scheme, set_shell_log_panel,
+    set_hide_thought_popups, set_scheme, set_shell_log_panel,
 };
 use opencode_kernel::{CommandEntry, Feature, KernelBuilder, OverlayRegistration};
 use opencode_kit::model::Project;
@@ -71,6 +71,10 @@ impl App {
 
     pub fn set_shell_log_panel(&mut self, on: bool) {
         set_shell_log_panel(self, on);
+    }
+
+    pub fn set_hide_thought_popups(&mut self, on: bool) {
+        set_hide_thought_popups(self, on);
     }
 
     pub fn set_scheme(&mut self, scheme: Scheme, tx: &mut Tx) {

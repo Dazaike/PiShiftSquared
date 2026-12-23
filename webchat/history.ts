@@ -7,7 +7,7 @@ import { closeSync, openSync, readFileSync, readSync } from "node:fs";
 import { readTranscriptBlob } from "../src/main/transcript";
 import { entryMessageId } from "./ids";
 import { stagedRevert } from "./revert";
-import { describeTool, toolContent, toolMetadata } from "./tools";
+import { describeTool, shellCards, toolContent, toolMetadata } from "./tools";
 import {
   measured,
   SILENT_ABORT,
@@ -288,6 +288,15 @@ export function parseHistory(text: string, cwd: string, child = false): History 
           name: view.name,
           time: { created: at, ran: at, completed: result?.timestamp ?? at },
           state,
+        });
+        shellCards(block.name, result?.details, result?.timestamp ?? at).forEach(({ name, input, metadata }, index) => {
+          content.push({
+            type: "tool",
+            id: `${block.id}-file-${index}`,
+            name,
+            time: { created: at, ran: at, completed: result?.timestamp ?? at },
+            state: { status: "completed", input, content: [], metadata },
+          });
         });
         // A proposed plan shows as its file, as it did when it was up for approval.
         const slug = block.name === "bash" && PROPOSE.exec(String(block.arguments?.command ?? ""))?.[1];

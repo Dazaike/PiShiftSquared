@@ -1,5 +1,18 @@
 # Changelog
 
+## [v0.1.1] - 2026-12-23
+
+Things you complained about, fixed the same day.
+
+### Added
+- A running chain of commands lists each one under the status line, with the current one marked. No more guessing which of your eleven `&&`s is stuck.
+- Files that omp records as edited or written by a command get their own cards, diffs included, instead of hiding inside a wall of shell.
+- "Hide thought popups" in the composer's `+` menu, for people who do not want to watch it think.
+- A Windows setup exe (`6d8c2cf`). Added to v0.1.0 after release, listed here for the record.
+
+### Changed
+- The Terminal tab drops omp's input box and status line. You already have an input box. It is right there.
+
 ## [v0.1.0] - 2026-12-23
 
 **A completely new rewrite, built on Rust.** The new and improved [PiShift](https://github.com/Dazaike/pishift), now squared. First release of this repository, so there is no earlier version to mock.

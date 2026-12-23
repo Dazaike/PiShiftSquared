@@ -3,17 +3,14 @@
  * does, for the app's Terminal panel: `/webchat-terminal <columns>` starts it, and the screen then
  * reports on the `webchat.terminal` status line as it changes, only the parts that changed.
  *
- * Nothing here imitates the terminal: the welcome card, the transcript replay, the composer and its
- * status line are omp's own, painted to ANSI rows instead of a tty. The imports are omp's modules,
+ * Nothing here imitates the terminal: the welcome card, the transcript replay, the working row and
+ * the todo list are omp's own, painted to ANSI rows instead of a tty. The imports are omp's modules,
  * so the theme, the settings and the session are the running ones.
  */
 
 import { settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { composerBorderColor } from "@oh-my-pi/pi-coding-agent/modes/interactive/border-color";
-import { SessionStatusLine } from "@oh-my-pi/pi-coding-agent/modes/interactive/status-line";
 import { TranscriptReplica } from "@oh-my-pi/pi-coding-agent/modes/interactive/transcript-replica";
 import {
-  cfgComposerBar,
   cfgComposerShape,
   cfgDisplayRequestStatusDelaySeconds,
   cfgDisplayShellVisualization,
@@ -40,6 +37,27 @@ import { setMarkdownLook } from "@oh-my-pi/pi-tui/text/markdown/look";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import { VERSION } from "@oh-my-pi/pi-utils/dirs";
 
+/** omp's dock slots above its composer, in the terminal's order. */
+const DOCK = [
+  "pendingShell",
+  "pendingMessages",
+  "todo",
+  "subagents",
+  "btw",
+  "report",
+  "omfg",
+  "cleanse",
+  "errorBanner",
+  "modelCycle",
+  "deferredCommand",
+  "progress",
+  "ask",
+  "status",
+  "attachments",
+  "editorGap",
+  "widgetsAbove",
+];
+
 /** The status key the bridge watches. */
 const KEY = "webchat.terminal";
 /** Rows sent as one part: a growing turn resends its last part, not all of it. */
@@ -49,10 +67,8 @@ const KEPT_ROWS = 3000;
 /** The least time between two paints, and the multiple of a slow paint's own time waited after it. */
 const MIN_GAP_MS = 200;
 const COST_FACTOR = 4;
-/** How often the status line and the working row are looked at again: their clocks have no events. */
+/** How often the working row is looked at again while omp works: its clock has no events. */
 const TICK_MS = 1000;
-/** And how long an idle chat is left alone: only its status line can change then. */
-const IDLE_REPAINT_MS = 10_000;
 /** Cards finish some rows off-thread (a command's presentation): the wait between two looks, and how many. */
 const SETTLE_MS = 25;
 const SETTLE_ROUNDS = 8;
@@ -67,11 +83,8 @@ interface Entry {
 interface Session {
   isStreaming: boolean;
   runStartedAt?: number;
-  sessionName?: string;
-  thinkingLevel?: string;
   sessionManager: { getBranch: () => Entry[]; getCwd: () => string };
   extensionRunner?: { getMessageRenderer: (type: string) => unknown };
-  getPlanModeState: () => { enabled?: boolean } | undefined;
   getTodoPhases: () => unknown[];
   getAsyncJobSnapshot?: () => { running?: unknown[] } | null;
   activeToolExecutionUpdates: () => readonly { toolCallId: string; partialResult: unknown }[];
@@ -125,18 +138,16 @@ interface Replay {
   dispose: () => void;
 }
 
-/** omp's startup frame and the session's status line on it: what is painted around the transcript. */
+/** omp's startup frame: what is painted around the transcript. */
 interface Frame {
   frame: {
-    shell: { dock: { terminalViews: () => unknown }; transcript: unknown };
+    shell: { dock: { views: (order: readonly string[]) => unknown }; transcript: unknown };
     welcomeBlock?: { node: unknown };
-    composer: { setBorderColor: (color: string) => void };
     hud: { todo: { phases: { set: (phases: unknown[]) => void } }; status: { row: { set: (row: object | undefined) => void } } };
   };
-  statusLine: { setModes: (modes: { plan: boolean }) => void };
 }
 
-/** omp's own startup frame on a terminal that exists only in memory: the welcome card, the composer and its status line. */
+/** omp's own startup frame on a terminal that exists only in memory: the welcome card and the dock. */
 async function createFrame(current: Session): Promise<Frame> {
   const theme = themePreferences(settings);
   // No tty tells the theme what it can show; the panel draws every colour.
@@ -169,9 +180,7 @@ async function createFrame(current: Session): Promise<Frame> {
     linkUrls: cfgTuiShowLinkUrl.get(settings),
     codeFrame: cfgTuiCodeFrame.get(settings),
   });
-  const statusLine = new SessionStatusLine(current, {});
-  frame.setStatusLine(statusLine, { actions: {}, rate: () => statusLine.composerRate(), bar: signal(cfgComposerBar.get(settings)) });
-  return { frame, statusLine };
+  return { frame };
 }
 
 export default function webchatTerminal(omp: Api): void {
@@ -190,7 +199,6 @@ export default function webchatTerminal(omp: Api): void {
   let timer: NodeJS.Timeout | undefined;
   let ticker: NodeJS.Timeout | undefined;
   let next = 0;
-  let painted = 0;
   let painting = false;
   let again = false;
 
@@ -296,22 +304,19 @@ export default function webchatTerminal(omp: Api): void {
     }
   };
 
-  /** The live chrome under the transcript: the working row, the todo list, the composer and its status line. */
+  /** The live rows under the transcript: the working row and the todo list. */
   const dock = (ui: Frame, current: Session): string[] => {
-    ui.statusLine.setModes({ plan: current.getPlanModeState()?.enabled === true });
     ui.frame.hud.todo.phases.set(current.getTodoPhases());
     ui.frame.hud.status.row.set(
       current.isStreaming
         ? { kind: "working", spec: { label: intent ?? "Working…", startedAt: current.runStartedAt ?? Date.now() } }
         : undefined,
     );
-    ui.frame.composer.setBorderColor(
-      composerBorderColor({ inputMode: undefined, vimMode: undefined, sessionName: current.sessionName, thinkingLevel: current.thinkingLevel ?? "off" }),
-    );
     const env = environment();
     return createRoot((dispose: () => void) => {
       try {
-        return resolveChildren(() => jsx("col", { children: ui.frame.shell.dock.terminalViews() }))().flatMap(
+        // Without the composer box and status line: the app's own input sits beside the panel.
+        return resolveChildren(() => jsx("col", { children: ui.frame.shell.dock.views(DOCK) }))().flatMap(
           (node: unknown) => renderBlock(node, columns, { env }).rows,
         );
       } finally {
@@ -412,7 +417,6 @@ export default function webchatTerminal(omp: Api): void {
         const at = performance.now();
         const width = columns;
         const parts = await screen();
-        painted = Date.now();
         next = Date.now() + Math.max(MIN_GAP_MS, COST_FACTOR * (performance.now() - at));
         if (!parts) return;
         // Resized while it was painted: the rows are of two widths.
@@ -503,8 +507,8 @@ export default function webchatTerminal(omp: Api): void {
       columns = wanted;
       forget();
       ticker ??= setInterval(() => {
-        // The working row counts the seconds; an idle chat has next to nothing to repaint.
-        if (AgentRegistry.global().get("Main")?.session?.isStreaming || Date.now() - painted >= IDLE_REPAINT_MS) schedule();
+        // The working row counts the seconds.
+        if (AgentRegistry.global().get("Main")?.session?.isStreaming) schedule();
       }, TICK_MS);
       ticker.unref?.();
       await paint();

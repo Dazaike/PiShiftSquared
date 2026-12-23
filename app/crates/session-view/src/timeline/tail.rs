@@ -14,7 +14,7 @@ pub(super) use settled::sealed_row;
 
 
 use opencode_kit::model::{CompactionStatus, Message, Part, ToolPart, ToolStatus, Transcript};
-use opencode_ui::virtual_key::with_stack_key_parts;
+use opencode_ui::virtual_key::{with_stack_key_parts, with_u64_key};
 use rune::{El, RevealUnit, col, el, row, text};
 
 use super::parts::{footer_top, last_reply_text, settled_hover};
@@ -199,6 +199,84 @@ pub(super) struct Lane {
     pub timed: bool,
     /// A thought typing itself out: its words so far and the seconds it took.
     pub typed: Option<(String, i64)>,
+    /// The commands of the chain the shell is working through.
+    pub steps: Vec<Step>,
+}
+
+/// One command of a running chain, as the bridge reads omp's shell trace.
+#[derive(Hash)]
+pub(super) struct Step {
+    command: String,
+    state: StepState,
+    ms: Option<u64>,
+}
+
+#[derive(Hash, Clone, Copy, PartialEq)]
+enum StepState {
+    Pending,
+    Running,
+    Done,
+    Failed,
+}
+
+/// Commands listed at once; a longer chain scrolls with the one running.
+const STEPS_SHOWN: usize = 10;
+
+fn running_steps(t: &Transcript, revert: Option<&str>) -> Vec<Step> {
+    let Some(call) = running_shell(t, revert) else { return Vec::new() };
+    let metadata = call.payload.metadata();
+    let Some(steps) = metadata["steps"].as_array() else { return Vec::new() };
+    steps
+        .iter()
+        .filter_map(|step| {
+            Some(Step {
+                command: step["text"].as_str()?.to_owned(),
+                state: match step["state"].as_str()? {
+                    "running" => StepState::Running,
+                    "done" => StepState::Done,
+                    "failed" => StepState::Failed,
+                    _ => StepState::Pending,
+                },
+                ms: step["ms"].as_u64(),
+            })
+        })
+        .collect()
+}
+
+/// The chain under the status line, the command running now marked, as omp's terminal shows it.
+fn steps_block(p: &Pal, steps: &[Step]) -> El {
+    let running = steps.iter().position(|step| step.state == StepState::Running).unwrap_or(0);
+    let end = (running.saturating_sub(4) + STEPS_SHOWN).min(steps.len());
+    let start = end.saturating_sub(STEPS_SHOWN);
+    let note = |key: &'static str, words: String| text(words).key(key).font(UI).color(p.faint);
+    let rows = steps[start..end].iter().enumerate().map(|(i, step)| {
+        let (mark, ink) = match step.state {
+            StepState::Running => ("\u{25b8}", p.accent),
+            StepState::Done => ("\u{2713}", p.faint),
+            StepState::Failed => ("\u{2715}", p.danger),
+            StepState::Pending => ("\u{00b7}", p.faint),
+        };
+        let command = crate::tools::shell_code::ink(p, &crate::tools::plain::one_line(&step.command), p.muted)
+            .opacity(if step.state == StepState::Running { 1.0 } else { crate::tools::shell_code::PREVIEW_OPACITY })
+            .truncate_fade()
+            .shrink()
+            .min_w(0.0);
+        let took = step.ms.map(|ms| {
+            let words = if ms < 1000 { format!("{ms}ms") } else { format!("{:.1}s", ms as f64 / 1000.0) };
+            text(words).key("took").font(UI.features("\"tnum\"")).color(p.faint)
+        });
+        with_u64_key("step-", (start + i) as u64, |k| row().key(k))
+            .w_full()
+            .gap(8.0)
+            .center_y()
+            .child(text(mark).key("mark").font(UI).color(ink).w(12.0))
+            .child(command)
+            .children(took)
+    });
+    col().key("shell-steps").w_full().gap(2.0).px(12.0).py(8.0).radius(8.0).border(1.0, p.border_muted).fill(p.layer1)
+        .children((start > 0).then(|| note("earlier", format!("\u{2026} {start} earlier"))))
+        .children(rows)
+        .children((end < steps.len()).then(|| note("later", format!("\u{2026} {} more", steps.len() - end))))
 }
 
 /// Seconds each typed letter takes to fade in.
@@ -216,19 +294,24 @@ fn thought_block(p: &Pal, words: String, took: Option<i64>) -> El {
         .child(text(words).font(UI).color(p.muted).wrap().wrap_greedy().reveal(TYPE_FADE).reveal_unit(RevealUnit::Grapheme))
 }
 
-/// The name, as its row shows it, of the shell command the turn's last step is running.
-fn running_command<'a>(t: &'a Transcript, revert: Option<&str>) -> Option<std::borrow::Cow<'a, str>> {
+/// The shell call the turn's last step is running.
+fn running_shell<'a>(t: &'a Transcript, revert: Option<&str>) -> Option<&'a ToolPart> {
     let (_, step) = crate::run_state::current_step(t, revert)?;
     step.parts.iter().rev().find_map(|part| match part {
         Part::Tool(call)
             if matches!(call.status, ToolStatus::Running | ToolStatus::Pending)
                 && crate::activity::rules::current_name(&call.name) == "shell" =>
         {
-            let summary = call.payload.summary();
-            Some(crate::tools::naming::shell_name(summary.input.description(), summary.command().unwrap_or("")))
+            Some(&**call)
         }
         _ => None,
     })
+}
+
+/// The name, as its row shows it, of that command.
+fn running_command<'a>(t: &'a Transcript, revert: Option<&str>) -> Option<std::borrow::Cow<'a, str>> {
+    let summary = running_shell(t, revert)?.payload.summary();
+    Some(crate::tools::naming::shell_name(summary.input.description(), summary.command().unwrap_or("")))
 }
 
 /// Whether the model is only holding for its subagents: nothing of its own runs, so the chat shows
@@ -355,7 +438,8 @@ pub(super) fn lane_state<S: TimelineHost>(
         words = opencode_i18n::t!("ui.sessionTurn.status.thinking");
     }
     let typed = s.working_state().thought.typed(session).map(|(words, took)| (words.to_owned(), took));
-    Lane { state, working, thought_row, copy, mask, words, heading, retry, timed, typed }
+    let steps = running_steps(t, s.session_revert(session));
+    Lane { state, working, thought_row, copy, mask, words, heading, retry, timed, typed, steps }
 }
 
 /// A nonblank trailing thought owns a measured Thought row, even when grouped.
@@ -432,6 +516,9 @@ pub(super) fn turn_tail<S: TimelineHost>(
     let mut plugin_footer = if s.message_footer_version() != 0 {
         turn_footer_info(t, reply.unwrap_or(anchor), !live).map_or_else(Vec::new, |info| s.message_footer(p, &info))
     } else { Vec::new() };
+    if state.steps.len() > 1 {
+        plugin_footer.insert(0, steps_block(p, &state.steps));
+    }
     // The newest turn's tail holds it: no prompt follows that turn.
     let newest = || !t.messages[reply.unwrap_or(anchor) + 1..].iter().any(|m| matches!(m, Message::User { .. }));
     if let Some((words, took)) = state.typed.filter(|_| newest()) {

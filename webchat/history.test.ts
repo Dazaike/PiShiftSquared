@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { parseHistory, parseTodos } from "./history";
-import { unifiedDiff } from "./tools";
+import { shellSteps, unifiedDiff } from "./tools";
 
 function entry(id: string, parentId: string | null, second: number, body: Record<string, unknown>): string {
   return JSON.stringify({ type: "message", id, parentId, timestamp: `2026-01-01T00:00:0${second}.000Z`, ...body });
@@ -117,4 +117,54 @@ test("an undone chat reads back whole, until something is sent after the undo", 
   expect([texts(committed), parseHistory(committed, "C:\\repo").revert]).toEqual([["first"], undefined]);
   const sent = [...lines, entry("h", "f", 8, user("third"))].join("\n");
   expect([texts(sent), parseHistory(sent, "C:\\repo").revert]).toEqual([["first", "third"], undefined]);
+});
+
+test("files a command changed follow it as their own cards", () => {
+  const lines = [
+    JSON.stringify({ type: "session", id: "s", cwd: "C:\\repo" }),
+    entry("a1", null, 1, {
+      message: {
+        role: "assistant",
+        content: [{ type: "toolCall", id: "c1", name: "bash", arguments: { command: "sed -i s/x/y/ a.txt; echo hi > b.txt" } }],
+        stopReason: "toolUse",
+      },
+    }),
+    entry("a2", "a1", 2, {
+      message: {
+        role: "toolResult",
+        toolCallId: "c1",
+        toolName: "bash",
+        content: [{ type: "text", text: "" }],
+        details: {
+          changes: [
+            { tool: "edit", inner: { path: "C:\\repo\\a.txt", diff: "-1|x\n+1|y" } },
+            { tool: "write", inner: { resolvedPath: "C:\\repo\\gone-b.txt" } },
+          ],
+        },
+      },
+    }),
+  ];
+  const { messages } = parseHistory(lines.join("\n"), "C:\\repo");
+  expect(messages).toMatchObject([
+    {
+      type: "assistant",
+      content: [
+        { name: "shell" },
+        { name: "edit", state: { input: { path: "C:\\repo\\a.txt" }, metadata: { files: [{ additions: 1, deletions: 1 }] } } },
+        { name: "write", state: { input: { path: "C:\\repo\\gone-b.txt", content: "" } } },
+      ],
+    },
+  ]);
+});
+
+test("a running chain lists its commands, the unreached ones split outside quotes", () => {
+  const script = "git add a && git commit -m 'x && y'; git push";
+  const steps = shellSteps({
+    trace: { script, units: [{ at: 0, bytes: 9, nodes: [{ k: "simple", lo: 0, hi: 9, state: "running" }] }] },
+  });
+  expect(steps).toEqual([
+    { text: "git add a", state: "running" },
+    { text: "git commit -m 'x && y'", state: "pending" },
+    { text: "git push", state: "pending" },
+  ]);
 });

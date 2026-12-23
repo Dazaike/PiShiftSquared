@@ -2,7 +2,7 @@
 
 import { ascendingId } from "./ids";
 import type { SessionRecord, Store } from "./store";
-import { describeTool, toolContent, toolMetadata } from "./tools";
+import { describeTool, shellCards, toolContent, toolMetadata } from "./tools";
 import {
   measured,
   SILENT_ABORT,
@@ -375,6 +375,14 @@ export class Translator {
     call.state = "done";
     const ref = { sessionID: this.sessionID, assistantMessageID: call.messageID, id, executed: false as const };
     const content = toolContent(result);
+    // Files a command changed show as their own cards, with their diffs, after it.
+    shellCards(call.ompName, result?.details, Date.now()).forEach(({ name, input, metadata: meta }, index) => {
+      const card = { sessionID: this.sessionID, assistantMessageID: call.messageID, id: `${id}-file-${index}` };
+      this.store.publish("session.tool.input.started", { ...card, name });
+      this.store.publish("session.tool.input.ended", { ...card, text: JSON.stringify(input) });
+      this.store.publish("session.tool.called", { ...card, input, executed: false });
+      this.store.publish("session.tool.success", { ...card, executed: false, content: [], metadata: meta });
+    });
     const jobs = !isError && call.ompName === "task" ? asyncJobs(result) : undefined;
     const metadata = jobs ? { status: "running" } : toolMetadata(call.ompName, call.args, result, false);
     if (!isError) {

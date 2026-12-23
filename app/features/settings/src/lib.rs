@@ -59,6 +59,8 @@ pub struct Settings {
     pub fold_user: bool,
     /// Open the Terminal side panel tab, omp's commands and their output, in each session shown.
     pub shell_log_panel: bool,
+    /// A finished thought does not type itself out under the status line.
+    pub hide_thought_popups: bool,
     /// Which events post a system notification, with Desktop's defaults.
     pub notify: NotifyKinds,
     /// Answer every permission request "once" as it arrives (Desktop's `permissions.autoApprove`).
@@ -161,6 +163,7 @@ impl Default for Settings {
             scheme: Scheme::default(),
             fold_user: false,
             shell_log_panel: false,
+            hide_thought_popups: false,
             notify: NotifyKinds::default(),
             auto_accept: false,
             project_auto_accept: BTreeMap::new(),
@@ -232,6 +235,7 @@ impl Settings {
         m.insert("appearance".into(), json!(self.scheme.name()));
         m.insert("foldUserMessages".into(), json!(self.fold_user));
         m.insert("shellLogPanel".into(), json!(self.shell_log_panel));
+        m.insert("hideThoughtPopups".into(), json!(self.hide_thought_popups));
         m.insert("notifications".into(), self.notify.to_json());
         m.insert("permissions".into(), json!({ "autoApprove": self.auto_accept, "projects": self.project_auto_accept }));
         m.insert("theme".into(), json!(self.theme));
@@ -277,6 +281,7 @@ impl Settings {
             scheme: Scheme::ALL.into_iter().find(|s| Some(s.name()) == v["appearance"].as_str()).unwrap_or_default(),
             fold_user: v["foldUserMessages"].as_bool().unwrap_or(d.fold_user),
             shell_log_panel: v["shellLogPanel"].as_bool().unwrap_or(d.shell_log_panel),
+            hide_thought_popups: v["hideThoughtPopups"].as_bool().unwrap_or(d.hide_thought_popups),
             notify: NotifyKinds::from_json(&v["notifications"]),
             auto_accept: v["permissions"]["autoApprove"].as_bool().unwrap_or(false),
             project_auto_accept: v["permissions"]["projects"].as_object().map(|m| m.iter().filter_map(|(k, v)| Some((k.clone(), v.as_bool()?))).collect()).unwrap_or_default(),
@@ -545,6 +550,7 @@ pub(crate) fn persist_settings_diff(persists: bool, before: &Value, settings: &S
 pub fn set_fold_user(host: &mut dyn SettingsHost, on: bool) { change_settings(host, |s| s.fold_user = on); }
 
 pub fn set_shell_log_panel(host: &mut dyn SettingsHost, on: bool) { change_settings(host, |s| s.shell_log_panel = on); }
+pub fn set_hide_thought_popups(host: &mut dyn SettingsHost, on: bool) { change_settings(host, |s| s.hide_thought_popups = on); }
 
 pub fn set_scheme(host: &mut dyn SettingsHost, scheme: Scheme, tx: &mut Tx) {
     tx.instant();

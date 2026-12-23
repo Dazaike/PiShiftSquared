@@ -92,6 +92,9 @@ impl session_view::TimelineHost for App {
     fn timeline_tiles(&self) -> bool {
         self.settings.timeline_tiles()
     }
+    fn thought_popups(&self) -> bool {
+        !self.settings.hide_thought_popups
+    }
     fn timeline_highlighted_row(&self, session: &str) -> Option<&str> {
         // `session_body` already tracks and stamps `highlighted_row(s, shown)` into `shown_extras`
         // outside `session-content-*` and `timeline-fade-*`; pause tracking here so `&*app.route`

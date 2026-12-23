@@ -278,8 +278,9 @@ pub fn poll<S: TimelineHost>(s: &mut S, tx: &mut Tx) -> bool {
         .filter(|_| s.is_timeline_visible() && tx.window_visible())
         .map(str::to_owned);
     let detail = s.timeline_detail();
-    // Nothing to type where the thought shows elsewhere: in its own open row, or nowhere at all.
-    let types = !detail.expanded(Category::Thinking) && detail.placement(Category::Thinking) != Placement::Hidden;
+    // Nothing to type when popups are hidden, or the thought shows elsewhere: in its own open row,
+    // or nowhere at all.
+    let types = s.thought_popups() && !detail.expanded(Category::Thinking) && detail.placement(Category::Thinking) != Placement::Hidden;
     let executing = session.as_deref().is_some_and(|id| s.is_session_executing(id));
     let since = session.as_deref().filter(|id| executing && s.subagent_model_ref(id).is_some_and(lumps)).and_then(|id| {
         s.with_transcript(id, waiting_since).flatten()

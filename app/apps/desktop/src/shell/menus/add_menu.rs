@@ -36,14 +36,15 @@ pub enum Item {
     Context,
     Shell,
     ShellLog,
+    HideThoughts,
 }
 
 impl Item {
     fn visible(env_secrets: bool) -> Vec<Item> {
         if env_secrets {
-            vec![Item::Attach, Item::Secret, Item::Commands, Item::Context, Item::Shell, Item::ShellLog]
+            vec![Item::Attach, Item::Secret, Item::Commands, Item::Context, Item::Shell, Item::ShellLog, Item::HideThoughts]
         } else {
-            vec![Item::Attach, Item::Commands, Item::Context, Item::Shell, Item::ShellLog]
+            vec![Item::Attach, Item::Commands, Item::Context, Item::Shell, Item::ShellLog, Item::HideThoughts]
         }
     }
 
@@ -55,6 +56,7 @@ impl Item {
             Item::Context => "context",
             Item::Shell => "shell",
             Item::ShellLog => "shell-log",
+            Item::HideThoughts => "hide-thoughts",
         }
     }
 
@@ -66,6 +68,7 @@ impl Item {
             Item::Context => t!("ui.promptInput.context"),
             Item::Shell => t!("ui.promptInput.shell"),
             Item::ShellLog => "Always show terminal",
+            Item::HideThoughts => "Hide thought popups",
         }
     }
 
@@ -76,7 +79,7 @@ impl Item {
             Item::Commands => vec!["/".into()],
             Item::Context => vec!["@".into()],
             Item::Shell => vec!["!".into()],
-            Item::ShellLog => Vec::new(),
+            Item::ShellLog | Item::HideThoughts => Vec::new(),
         }
     }
 }
@@ -263,6 +266,10 @@ impl App {
                 self.enter_shell(tx);
             }
             Item::ShellLog => crate::shell::shell_log_panel::toggle(self, tx),
+            Item::HideThoughts => {
+                let on = !self.settings.hide_thought_popups;
+                self.set_hide_thought_popups(on);
+            }
         }
     }
 
@@ -587,7 +594,13 @@ pub fn menu(s: &App, p: &Pal) -> Option<[El; 2]> {
             menu = menu.child(rune::hairline(p.border_muted).key("add-separator").my(4.0).mx(-2.0));
         }
         let active = active_plugin.is_none() && s.kernel.slots.get(&ADD_MENU).active() == Some(item);
-        let role = if item == Item::ShellLog { "menuitemcheckbox" } else { "menuitem" };
+        // A toggle's row ends in its switch.
+        let toggle = match item {
+            Item::ShellLog => Some(("add-shell-log-switch", s.settings.shell_log_panel)),
+            Item::HideThoughts => Some(("add-hide-thoughts-switch", s.settings.hide_thought_popups)),
+            _ => None,
+        };
+        let role = if toggle.is_some() { "menuitemcheckbox" } else { "menuitem" };
         let mut r = with_prefixed_key("add-", item.key(), |k| row().key(k)).role(role).label(item.label())
             .h(28.0).w_full().pl(12.0).pr(6.0).gap(8.0).center_y().radius(4.0)
             .fill(if active { p.hover } else { Color::TRANSPARENT }).press(p.pressed)
@@ -603,9 +616,8 @@ pub fn menu(s: &App, p: &Pal) -> Option<[El; 2]> {
                     opencode_ui::keycap::chord(p, caps, opencode_ui::keycap::Size::Md, tone).key("shortcut")
                 })
             });
-        if item == Item::ShellLog {
-            let on = s.settings.shell_log_panel;
-            r = r.checked(on).child(opencode_feature_settings::switch(p, "add-shell-log-switch", on));
+        if let Some((key, on)) = toggle {
+            r = r.checked(on).child(opencode_feature_settings::switch(p, key, on));
         }
         menu = menu.child(r);
     }

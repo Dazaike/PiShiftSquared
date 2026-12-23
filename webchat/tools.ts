@@ -1,5 +1,6 @@
 /** omp tool calls and results in the names and shapes OpenCode's tool cards read. */
 
+import { readFileSync, statSync } from "node:fs";
 import { parseAskForm, toQuestionAnswers, toQuestions } from "./ask";
 import { textOf, type FileDiff, type Metadata, type OmpToolResult, type ToolContent } from "./wire";
 
@@ -100,6 +101,117 @@ export function fileDiffs(details: unknown): FileDiff[] {
     });
   }
   return files;
+}
+
+/** A file a command changed, shown as a card of its own after the command. */
+export interface FileCard {
+  name: "edit" | "write";
+  input: Metadata;
+  metadata: Metadata;
+}
+
+/** A written file's text is shown up to this size. */
+const WRITTEN_BYTES = 100_000;
+
+/**
+ * The files a shell command or eval cell changed, from what omp reports beside its output: edits
+ * with their diffs, and new writes with their text while the file is still as that command left it.
+ * A program the shell merely ran (a Python script, say) leaves no record.
+ */
+export function shellCards(ompName: string, details: unknown, finishedAt: number): FileCard[] {
+  if (ompName !== "bash" && ompName !== "eval") return [];
+  const changes =
+    (details as { changes?: { tool?: string; inner?: EditResult & { resolvedPath?: string } }[] } | undefined)?.changes ?? [];
+  const cards: FileCard[] = [];
+  for (const { tool, inner } of changes) {
+    const path = inner?.path ?? inner?.resolvedPath;
+    if ((tool !== "edit" && tool !== "write") || !path) continue;
+    const [file] = fileDiffs(inner);
+    if (file) cards.push({ name: "edit", input: { path, oldString: "", newString: "" }, metadata: { files: [file] } });
+    else if (tool === "edit") cards.push({ name: "edit", input: { path, oldString: "", newString: "" }, metadata: {} });
+    else {
+      let content = "";
+      try {
+        const stat = statSync(path);
+        // Changed since (a later command, or a reload of an old chat): its text would mislead.
+        if (stat.size <= WRITTEN_BYTES && stat.mtimeMs <= finishedAt + 2000) content = readFileSync(path, "utf8");
+      } catch {
+        // Gone or unreadable: the card still names it.
+      }
+      cards.push({ name: "write", input: { path, content }, metadata: {} });
+    }
+  }
+  return cards;
+}
+
+/** One command of a chain, and how far omp's shell has got with it. */
+export interface ShellStep {
+  text: string;
+  state: "pending" | "running" | "done" | "failed";
+  ms?: number;
+}
+
+/** The part of omp's shell trace read here (`@oh-my-pi/pi-wire`). */
+interface ShellTrace {
+  script?: string;
+  units?: { at?: number; bytes: number; nodes: { k: string; lo: number; hi: number; state: string; ns?: number }[] }[];
+}
+
+const STEP_LIMIT = 40;
+
+/** Splits commands the shell has not reached yet; a heredoc is left whole. */
+function splitCommands(script: string): string[] {
+  if (script.includes("<<")) return [script.trim()];
+  const parts: string[] = [];
+  let quote = "";
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < script.length; i++) {
+    const char = script[i]!;
+    if (quote) {
+      if (char === "\\" && quote === '"') i++;
+      else if (char === quote) quote = "";
+    } else if (char === "\\") i++;
+    else if (char === "'" || char === '"' || char === "`") quote = char;
+    else if (char === "(" || char === "{") depth++;
+    else if (char === ")" || char === "}") depth--;
+    else if (depth <= 0) {
+      const pair = (char === "&" || char === "|") && script[i + 1] === char;
+      if (!pair && char !== ";" && char !== "\n") continue;
+      parts.push(script.slice(start, i));
+      if (pair) i++;
+      start = i + 1;
+    }
+  }
+  parts.push(script.slice(start));
+  return parts.map((part) => part.trim()).filter(Boolean);
+}
+
+/** The commands of a running chain, or nothing for a single command. */
+export function shellSteps(details: unknown): ShellStep[] | undefined {
+  const trace = (details as { trace?: ShellTrace } | undefined)?.trace;
+  if (!trace?.script || !trace.units) return undefined;
+  const script = Buffer.from(trace.script);
+  const steps: ShellStep[] = [];
+  let reached = 0;
+  for (const unit of trace.units.filter((unit) => unit.at !== undefined).sort((a, b) => a.at! - b.at!)) {
+    const text = script.subarray(unit.at, unit.at! + unit.bytes).toString().trim();
+    reached = Math.max(reached, unit.at! + unit.bytes);
+    if (!text) continue;
+    const root = unit.nodes.find((node) => node.k !== "word" && node.lo === 0 && node.hi === unit.bytes);
+    const state = unit.nodes.some((node) => node.state === "running")
+      ? "running"
+      : root?.state === "ok"
+        ? "done"
+        : root?.state === "fail"
+          ? "failed"
+          : "pending";
+    const ns = unit.nodes.reduce((sum, node) => sum + (node.k === "simple" ? (node.ns ?? 0) : 0), 0);
+    steps.push({ text, state, ...(state !== "running" && ns > 0 && { ms: Math.round(ns / 1e6) }) });
+  }
+  const rest = script.subarray(reached).toString().replace(/^[\s;&|]+/, "");
+  if (rest) steps.push(...splitCommands(rest).map((text): ShellStep => ({ text, state: "pending" })));
+  return steps.length > 1 ? steps.slice(0, STEP_LIMIT) : undefined;
 }
 
 function editTargets(args: Metadata): string[] {
@@ -234,6 +346,8 @@ export function toolMetadata(
         ...(!running && { exit: details.exitCode ?? 0 }),
         output: textOf(result?.content),
         truncated,
+        // A chain's commands, so the app can follow which one runs.
+        ...(running && { steps: shellSteps(details) }),
         // Moved to the background: this result is only a preview, and the job goes on.
         ...(!running && details.async && { job: details.async.jobId }),
       };

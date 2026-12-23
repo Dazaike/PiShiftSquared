@@ -316,6 +316,9 @@ pub trait TimelineHost: Sized + 'static {
         None
     }
 
+    /// Whether a finished thought types itself out under the status line.
+    fn thought_popups(&self) -> bool { true }
+
     fn fold_user_messages(&self) -> bool { true }
     /// A sent prompt shows its quotes and comments inline in its bubble (`user_quotes`) in every
     /// build (`packages/session-ui/src/message/message-content.tsx`, `opencode#66823`).
