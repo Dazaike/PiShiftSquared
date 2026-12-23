@@ -6,8 +6,6 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { startBridge } from "./bridge";
 
-const SERVICE_URL = "http://127.0.0.1:28894";
-
 const { values } = parseArgs({
   options: {
     cwd: { type: "string" },
@@ -18,18 +16,20 @@ const { values } = parseArgs({
   },
 });
 
+// The desktop app uses the API alone; a release carries no web UI.
 const built = join(import.meta.dirname, "ui-dist");
+const ui = values.ui ?? (existsSync(join(built, "index.html")) ? built : undefined);
 
 try {
   const bridge = await startBridge({
     cwd: values.cwd ?? process.cwd(),
     port: values.port === undefined ? 4114 : Number(values.port),
-    ui: values.ui ?? (existsSync(join(built, "index.html")) ? built : SERVICE_URL),
+    ui,
     token: values.password,
     onShutdown: () => process.exit(0),
   });
   console.log(`webchat: ${bridge.url}`);
-  if (!values["no-open"]) {
+  if (ui && !values["no-open"]) {
     const [command, args] =
       process.platform === "win32"
         ? ["cmd", ["/c", "start", "", bridge.url]]

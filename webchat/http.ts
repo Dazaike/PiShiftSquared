@@ -39,8 +39,8 @@ const PROXIED_HEADERS = ["content-type", "etag", "cache-control", "content-secur
 export interface HttpOptions {
   port: number;
   token: string;
-  /** A directory of built UI files, or the URL of a server that has them. */
-  ui: string;
+  /** A directory of built UI files, or the URL of a server that has them. Without one, only the API is served. */
+  ui?: string;
   store: Store;
   routes: Route[];
 }
@@ -120,14 +120,14 @@ async function proxy(upstream: string, request: IncomingMessage, response: Serve
 }
 
 export async function startHttp({ port, token, ui, store, routes }: HttpOptions): Promise<HttpServer> {
-  const upstream = /^https?:\/\//.test(ui) ? ui.replace(/\/+$/, "") : undefined;
-  const root = upstream ? "" : resolve(ui);
+  const upstream = ui && /^https?:\/\//.test(ui) ? ui.replace(/\/+$/, "") : undefined;
+  const root = ui && !upstream ? resolve(ui) : undefined;
   if (upstream) {
     const probe = await fetch(`${upstream}/`).catch(() => undefined);
     if (!probe?.ok) {
       throw new Error(`opencode UI not reachable at ${upstream}; run "opencode service start" or pass --ui <url|dir>`);
     }
-  } else if (!(await stat(join(root, "index.html")).catch(() => undefined))) {
+  } else if (root && !(await stat(join(root, "index.html")).catch(() => undefined))) {
     throw new Error(`No index.html in ${root}; pass --ui <url|dir>`);
   }
 
@@ -240,7 +240,8 @@ export async function startHttp({ port, token, ui, store, routes }: HttpOptions)
       return;
     }
     if (upstream) await proxy(upstream, request, response, url);
-    else await serveFile(root, request, response, decodeURIComponent(url.pathname));
+    else if (root) await serveFile(root, request, response, decodeURIComponent(url.pathname));
+    else response.writeHead(404).end();
   };
 
   const server: Server = createServer((request, response) => {

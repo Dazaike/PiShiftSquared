@@ -1,5 +1,10 @@
 # Changelog
 
+## [v0.1.2] - 2026-12-23
+
+### Fixed
+- A fresh install now starts. v0.1.0 and v0.1.1 stopped at "The bridge to omp did not start" because the bridge wanted a web UI that the download does not contain and the app never uses. The robots had one on their own machine. The robots have been spoken to.
+
 ## [v0.1.1] - 2026-12-23
 
 Things you complained about, fixed the same day.

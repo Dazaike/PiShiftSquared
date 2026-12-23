@@ -227,6 +227,24 @@ test("rejects callers that are not the local web UI", async () => {
   expect(unknown).toMatchObject({ status: 404, body: { _tag: "NotFoundError" } });
 });
 
+// A release ships no web UI, and the app needs none.
+test("starts without a web UI and serves the API alone", async () => {
+  const bare = await startBridge({
+    cwd: root,
+    port: 0,
+    token: "secret",
+    ompCommand: [process.execPath, join(import.meta.dirname, "test", "fake-omp.ts")],
+    stateFile: join(root, "bare-state.json"),
+  });
+  const origin = new URL(bare.url).origin;
+  try {
+    expect((await fetch(`${origin}/api/project`, { headers: { authorization } })).status).toBe(200);
+    expect((await fetch(`${origin}/`)).status).toBe(404);
+  } finally {
+    await bare.close();
+  }
+});
+
 /** What the fake omp was sent; it runs in the session's folder. */
 const ompCommands = (): Record<string, unknown>[] =>
   readFileSync(join(root, "omp-commands.jsonl"), "utf8")

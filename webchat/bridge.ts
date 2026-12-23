@@ -12,8 +12,8 @@ import { DEFAULT_STATE_FILE, Store } from "./store";
 export interface BridgeOptions {
   cwd: string;
   port: number;
-  /** A directory of built UI files, or the URL of a server that has them. */
-  ui: string;
+  /** A directory of built UI files, or the URL of a server that has them. Without one, only the API is served. */
+  ui?: string;
   token?: string;
   ompCommand?: string[];
   stateFile?: string;
