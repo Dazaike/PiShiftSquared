@@ -1,32 +1,42 @@
 # PiShift²
 
-A Windows desktop app for the [omp](https://github.com/can1357/oh-my-pi) coding agent. Version 0.1.0.
+`new and improved` `objectively squared`
 
-PiShift² is a native app (Rust) that talks to a small local bridge (TypeScript, run by Bun), which runs omp.
+This is the new and improved PiShift, now called PiShift². It was originally [PiShift](https://github.com/Dazaike/pishift), a terminal wrapper. It has since grown a real window, which is more than most of your side projects managed.
+
+PiShift² is a Windows desktop app for the [omp](https://github.com/can1357/oh-my-pi) coding agent. The app is native Rust. A small local bridge (TypeScript, run by Bun) talks to omp. No browser tab is cosplaying as a desktop app. Version 0.1.0.
 
 ## What it does
 
-- Chats with omp, with plan mode, thinking levels, subagents and background jobs.
-- A Terminal side tab that draws the chat with omp's own terminal renderer.
-- A Processes tab listing what each chat is running, with memory use and a Stop button. Closing the app stops everything its agents started.
-- Provider usage in the sidebar, chat names, undo and redo, and a side tab for `/btw` questions.
+`features, not a roadmap`
+
+- **Chats with omp.** Plan mode, thinking levels, subagents and background jobs. Watch it work instead of pretending you read the diff.
+- **Terminal tab.** Draws your chat with omp's own terminal renderer. We did not build a lookalike, because lookalikes are how you get lookalike bugs.
+- **Processes tab.** Lists what every chat is running and how much memory it is eating, with a Stop button. Close the app and everything its agents started goes with it. Your orphaned `node.exe` collection ends here.
+- **The rest.** Provider usage in the sidebar, chat names that write themselves, undo and redo, and a side tab for `/btw` questions.
 
 ## Requirements
 
-- Windows 10 or 11, 64-bit
-- omp, signed in to a model provider (tested with 19.8.12)
-- [Bun](https://bun.sh) (tested with 1.4)
+`read this before opening an issue`
 
-## Run
+- Windows 10 or 11, 64-bit.
+- omp, signed in to a model provider. Tested with 19.8.12.
+- [Bun](https://bun.sh). Tested with 1.4.
+
+## Run it
+
+`idiot-proof`
 
 1. Download `PiShiftSquared-0.1.0-windows-x64.zip` from the latest release and extract it.
 2. Double-click `PiShiftSquared.cmd`.
 
-The exe is not signed, so Windows may ask you to confirm the first start. Opening `PiShiftSquared.exe` on its own does not start the bridge.
+The exe is not signed, so Windows may ask if you are sure. You are. Double-clicking `PiShiftSquared.exe` instead opens the app without the bridge, and then it has nobody to talk to. Use the `.cmd`.
 
-## Build from source
+## Build it yourself
 
-Requires the Rust toolchain named in `app/rust-toolchain.toml`.
+`for people who trust nobody`
+
+You need the Rust toolchain named in `app/rust-toolchain.toml`.
 
 ```powershell
 cd app
@@ -35,12 +45,22 @@ cd ..
 powershell -ExecutionPolicy Bypass -File webchat/native.ps1 -Dev
 ```
 
-Bridge checks: `bun install`, `bun run typecheck`, `bun run test`.
+The first build is long. Go outside.
+
+Changed the bridge? Prove you did not break it:
+
+```powershell
+bun install
+bun run typecheck
+bun run test
+```
 
 ## Credits
 
-The app is built from [OpenCode](https://github.com/anomalyco/opencode)'s desktop app, used under the MIT License. PiShift² is not made or endorsed by Anomaly, and OpenCode is their trademark. Third-party notices: `app/THIRD_PARTY_NOTICES.md`.
+`we did not invent the wheel`
+
+The app is built from [OpenCode](https://github.com/anomalyco/opencode)'s desktop app, used under the MIT License. PiShift² is not made or endorsed by Anomaly, and OpenCode is their trademark. Third-party notices are in `app/THIRD_PARTY_NOTICES.md`.
 
 ## License
 
-MIT. See `LICENSE`.
+MIT. See `LICENSE`. It is short. Read it.
