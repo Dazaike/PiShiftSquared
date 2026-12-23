@@ -2,7 +2,7 @@
 
 ## [v0.1.0] - 2026-12-23
 
-The new and improved [PiShift](https://github.com/Dazaike/pishift), now squared. First release of this repository, so there is no earlier version to mock.
+**A completely new rewrite, built on Rust.** The new and improved [PiShift](https://github.com/Dazaike/pishift), now squared. First release of this repository, so there is no earlier version to mock.
 
 ### Added
 - A real Windows app, built from OpenCode's desktop app, running omp through a local bridge.

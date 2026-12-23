@@ -1,10 +1,12 @@
 # PiShift²
 
-`new and improved` `objectively squared`
+`complete rewrite` `built on Rust` `objectively squared`
 
-This is the new and improved PiShift, now called PiShift². It was originally [PiShift](https://github.com/Dazaike/pishift), a terminal wrapper. It has since grown a real window, which is more than most of your side projects managed.
+**A completely new rewrite, built on Rust.** That is the whole pitch. Everything else is us showing off.
 
-PiShift² is a Windows desktop app for the [omp](https://github.com/can1357/oh-my-pi) coding agent. The app is native Rust. A small local bridge (TypeScript, run by Bun) talks to omp. No browser tab is cosplaying as a desktop app. Version 0.1.0.
+This is the new and improved PiShift, now called PiShift². It was originally [PiShift](https://github.com/Dazaike/pishift), a terminal app in an Electron costume. We took the costume off and set it on fire. What is left is a native Rust window that does not ship a web browser to draw some text.
+
+PiShift² is a Windows desktop app for the [omp](https://github.com/can1357/oh-my-pi) coding agent. A small local bridge (TypeScript, run by Bun) talks to omp. Version 0.1.0.
 
 ## What it does
 
