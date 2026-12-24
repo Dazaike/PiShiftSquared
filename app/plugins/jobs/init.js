@@ -139,9 +139,7 @@ module.exports = plugin.defineWindow((ctx) => {
         const running = agent.status === "running";
         const n = agent.tokens;
         const tokens = n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : n;
-        // "auto" means omp picked the level for this agent's task.
-        const thinking = agent.thinking && (agent.auto ? `${agent.thinking} (auto)` : agent.thinking);
-        const meta = joined([agent.status, agent.model && agent.model.replace(/^claude-/, ""), thinking, n && `${tokens} tok`]);
+        const meta = joined([agent.status, agent.model && agent.model.replace(/^claude-/, ""), agent.thinking, n && `${tokens} tok`]);
         return ui.row({ key: `agent-${agent.name}`, w: "full", align: "center", gap: 2 }, [
             ui.row(
                 { ...ROW, key: "open", grow: 1, shrink: true, minW: 0, role: "button", label: agent.name, hover: "surface-hover", onPress: view.Handler(() => Tabs.Open({ sessionId: agent.sessionID })) },

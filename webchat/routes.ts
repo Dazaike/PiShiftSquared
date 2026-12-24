@@ -512,7 +512,6 @@ export function createRoutes({ store, catalog, live, processes, shutdown, cwd, c
               status: record.running || agent.status === "running" ? "running" : (record.agentStatus ?? "parked"),
               model: record.model?.id ?? agent.model?.split("/").pop()?.replace(/:[^:]+$/, ""),
               thinking: auto ? agent.thinking : (chosen ?? agent.thinking),
-              auto,
               sessionID: record.id,
             };
           }),
