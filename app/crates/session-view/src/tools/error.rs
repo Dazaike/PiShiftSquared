@@ -219,6 +219,7 @@ fn subtitle(s: &dyn ops::ErrorOps, session: &str, c: &Call<'_>) -> Option<String
         "webfetch" => non_empty(sum.input.url())?.to_owned(),
         "websearch" => sum.query()?.to_owned(),
         "skill" => super::lists::skill_name(c)?.to_owned(),
+        "agent_message" => non_empty(sum.input.input_name())?.to_owned(),
         "patch" | "apply_patch" => {
             let n = sum.files_len().unwrap_or(0);
             if n == 0 {

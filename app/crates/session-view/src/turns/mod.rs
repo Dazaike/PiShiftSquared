@@ -752,6 +752,7 @@ pub fn tool_title(name: &str) -> &str {
         "edit" => t!("ui.messagePart.title.edit"),
         "write" => t!("ui.messagePart.title.write"),
         "patch" | "apply_patch" => t!("ui.tool.patch"),
+        "agent_message" => t!("rune.session.agentMessage"),
         "question" => t!("ui.tool.questions"),
         "skill" => t!("ui.tool.skill"),
         _ => name,

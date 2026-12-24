@@ -2,7 +2,7 @@
 
 import { ascendingId } from "./ids";
 import type { SessionRecord, Store } from "./store";
-import { describeTool, shellCards, toolContent, toolMetadata } from "./tools";
+import { describeTool, nameSettled, shellCards, toolContent, toolMetadata } from "./tools";
 import {
   measured,
   SILENT_ABORT,
@@ -295,12 +295,10 @@ export class Translator {
         return;
       }
       case "toolcall_start":
-        this.firstToken(step);
-        // An edit's card name depends on how many files its arguments name, so it waits for them.
-        if (started?.id && started.name && started.name !== "edit" && started.name !== "ast_edit") this.announce(started);
-        return;
       case "toolcall_delta":
         this.firstToken(step);
+        // The card's name can depend on its arguments, so some calls wait for them.
+        if (started?.id && started.name && nameSettled(started.name, started.arguments)) this.announce(started);
         return;
       case "toolcall_end":
         this.firstToken(step);

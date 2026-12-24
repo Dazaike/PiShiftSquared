@@ -81,6 +81,7 @@ pub fn rule_bg(name: &str, background: bool) -> Rule {
         "subagent" => r("subagent", Category::Subagents, Mode::Tool, Layout::Event),
         "question" => Rule { alone: true, ..r("question", Category::Tools, Mode::Tool, Layout::Line) },
         "plan" => Rule { alone: true, ..r("plan", Category::Tools, Mode::Tool, Layout::Line) },
+        "agent_message" => Rule { alone: true, ..r("agent_message", Category::Tools, Mode::Tool, Layout::Line) },
         "request_secret" => Rule { alone: true, ..r("request_secret", Category::Tools, Mode::Tool, Layout::Line) },
         "todowrite" => Rule { hidden: true, ..r("todowrite", Category::Tools, Mode::Tool, Layout::Line) },
         _ => r("", Category::Tools, Mode::Tool, Layout::Line),

@@ -54,6 +54,9 @@ pub fn view<S: TimelineHost>(s: &S, p: &Pal, session: &str, name: &str, id: &str
     if name == "plan" {
         return crate::tools::plan::card::<S>(p, &crate::tools::Call::from_payload(id, "plan", status, payload));
     }
+    if name == "agent_message" && *status != ToolStatus::Error {
+        return crate::tools::message::card(p, &crate::tools::Call::from_payload(id, "agent_message", status, payload));
+    }
     let key = format!("question-{id}");
     match error(status, payload) {
         Some(e) if e.contains("dismissed this question") => row()
@@ -64,7 +67,7 @@ pub fn view<S: TimelineHost>(s: &S, p: &Pal, session: &str, name: &str, id: &str
             .justify_end()
             .child(text(opencode_i18n::t!("ui.messagePart.questions.dismissed")).key("dismissed").font(UI).color(p.faint)),
         // Failed another way: the tool error card every other tool's failure shows.
-        Some(_) => col().key(key).w_full().child(crate::tools::error::card(s, p, session, &crate::tools::Call::from_payload(id, "question", status, payload))),
+        Some(_) => col().key(key).w_full().child(crate::tools::error::card(s, p, session, &crate::tools::Call::from_payload(id, name, status, payload))),
         None => answered(s, p, &key, payload),
     }
 }

@@ -251,6 +251,22 @@ function cleanArgs(args: Metadata): Metadata {
   return out;
 }
 
+/** The agent a `write` to `agent://<id>` talks to; its `/model` and `/effort` settings aren't messages. */
+function messageTarget(path: unknown): string | undefined {
+  if (typeof path !== "string" || !path.startsWith("agent://")) return undefined;
+  const target = path.slice("agent://".length).split("?")[0]!;
+  return target && !/\/(model|effort)$/.test(target) ? target : undefined;
+}
+
+/** Whether enough of a streaming call has arrived to name its card, which is fixed once shown. */
+export function nameSettled(ompName: string, args: Metadata | undefined): boolean {
+  // An edit's card depends on how many files its arguments name.
+  if (ompName === "edit" || ompName === "ast_edit") return false;
+  // A write may be a message: its path must be whole, which a key after it shows.
+  if (ompName !== "write") return true;
+  return typeof args?.path === "string" && Object.keys(args).at(-1) !== "path";
+}
+
 export function describeTool(
   ompName: string,
   rawArgs: Metadata | undefined,
@@ -284,8 +300,12 @@ export function describeTool(
           language: args.language ?? "eval",
         },
       };
-    case "write":
-      return { name: "write", input: { path: args.path, content: args.content ?? "" } };
+    case "write": {
+      const to = messageTarget(args.path);
+      if (to === undefined) return { name: "write", input: { path: args.path, content: args.content ?? "" } };
+      const said = String(args.content ?? "").trim().split("\n", 1)[0]!.slice(0, 200);
+      return { name: "agent_message", input: { name: to, description: said } };
+    }
     case "edit":
     case "ast_edit": {
       const files = fileDiffs(details);

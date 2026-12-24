@@ -21,6 +21,7 @@ mod lists;
 mod log;
 pub(crate) mod naming;
 pub mod media;
+pub(crate) mod message;
 pub(crate) mod plan;
 pub(crate) mod plain;
 pub(crate) mod shell_code;
