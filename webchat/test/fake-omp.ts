@@ -36,12 +36,13 @@ let held: string | undefined;
 let queued: { id: string; message: string }[] = [];
 /** `/webchat-plan` came: the next approved plan is compacted for before it is carried out. */
 let compactPlan = false;
-/** `/webchat-terminal` came: the width the screen is drawn at. */
-let screenCols = 0;
+/** `/webchat-terminal` came: the width each screen is drawn at, the chat's own under "". */
+const screenCols = new Map<string, number>();
 
-/** A `webchat.terminal` report, as `omp-terminal.ts` sends it. */
-function screen(changed: Record<string, string>, reset = false): void {
-  const statusText = JSON.stringify({ cols: screenCols, order: ["welcome", "turn:0", "dock"], changed, reset });
+/** A `webchat.terminal` report, as `omp-terminal.ts` sends it: the chat's, or a subagent's. */
+function screen(agent: string, changed: Record<string, string>, reset = false): void {
+  const order = agent ? ["turn:0", "dock"] : ["welcome", "turn:0", "dock"];
+  const statusText = JSON.stringify({ agent: agent || undefined, cols: screenCols.get(agent), order, changed, reset });
   send({ type: "extension_ui_request", id: "terminal", method: "setStatus", statusKey: "webchat.terminal", statusText });
 }
 
@@ -187,7 +188,7 @@ async function turn(id: string, text: string): Promise<void> {
     send({ type: "extension_ui_request", id: "title", method: "setStatus", statusKey: "webchat.title", statusText: "Fix the parser" });
   } else if (text === "spawn") {
     step([{ type: "text", text: "Spawned." }], "stop");
-    send({ type: "subagent_lifecycle", payload: { id: "Probe", status: "started" } });
+    send({ type: "subagent_lifecycle", payload: { id: "Probe", status: "started", sessionFile: resolve("Probe.jsonl") } });
     subagentTurn("Do the task", "agent");
     roster(model);
   } else {
@@ -275,12 +276,17 @@ function handle(command: Frame): void {
         return reply({ agentInvoked: false });
       }
       if (message.startsWith("/webchat-terminal ")) {
-        screenCols = Number(message.slice("/webchat-terminal ".length));
+        const [, cols, json] = /^\S+ (\d+)(?: (.+))?$/.exec(message)!;
+        const asked = json ? (JSON.parse(json) as { agent: string; transcript?: string }) : undefined;
+        const agent = asked?.agent ?? "";
+        screenCols.set(agent, Number(cols));
         reply({ agentInvoked: false });
-        screen({ welcome: `omp at ${screenCols}`, "turn:0": "hello", dock: "> " }, true);
+        const history = asked ? { "turn:0": `${agent} from ${asked.transcript}` } : { welcome: `omp at ${cols}`, "turn:0": "hello" };
+        screen(agent, { ...history, dock: "> " }, true);
         return;
       }
-      if (message === "redraw" && screenCols) screen({ dock: "working" });
+      if (message === "redraw" && screenCols.has("")) screen("", { dock: "working" });
+      if (message === "redraw Probe" && screenCols.has("Probe")) screen("Probe", { dock: "working" });
       if (message.startsWith("/webchat-plan ")) {
         compactPlan = true;
         return reply({ agentInvoked: false });

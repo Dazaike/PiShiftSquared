@@ -1,12 +1,16 @@
 /**
  * Loaded into each omp the bridge starts (`--extension`). Draws the chat exactly as omp's terminal
  * does, for the app's Terminal panel: `/webchat-terminal <columns>` starts it, and the screen then
- * reports on the `webchat.terminal` status line as it changes, only the parts that changed.
+ * reports on the `webchat.terminal` status line as it changes, only the parts that changed. With
+ * `{"agent", "transcript"}` after the width it draws a subagent instead, on a screen of its own.
  *
  * Nothing here imitates the terminal: the welcome card, the transcript replay, the working row and
  * the todo list are omp's own, painted to ANSI rows instead of a tty. The imports are omp's modules,
  * so the theme, the settings and the session are the running ones.
  */
+
+import { statSync } from "node:fs";
+import { resolve } from "node:path";
 
 import { settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { TranscriptReplica } from "@oh-my-pi/pi-coding-agent/modes/interactive/transcript-replica";
@@ -28,7 +32,9 @@ import { takeStartupComposerLease } from "@oh-my-pi/pi-coding-agent/modes/startu
 import { UiHelpers } from "@oh-my-pi/pi-coding-agent/modes/utils/ui-helpers";
 import { AgentRegistry } from "@oh-my-pi/pi-coding-agent/registry/agent-registry";
 import { cfgExpandThinkingBlocks, cfgHideThinkingBlock, cfgProseOnlyThinking } from "@oh-my-pi/pi-coding-agent/session/settings";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
 import { isUserTurnEntry } from "@oh-my-pi/pi-coding-agent/session/transcript/transcript-entry";
+import { getLatestTodoPhasesFromEntries } from "@oh-my-pi/pi-coding-agent/tools/todo";
 import { createRoot, jsx, resolveChildren, signal } from "@oh-my-pi/pi-tui";
 import { staticEnvironment } from "@oh-my-pi/pi-tui/term/paint";
 import { renderBlock } from "@oh-my-pi/pi-tui/term/render";
@@ -88,6 +94,12 @@ interface Session {
   getTodoPhases: () => unknown[];
   getAsyncJobSnapshot?: () => { running?: unknown[] } | null;
   activeToolExecutionUpdates: () => readonly { toolCallId: string; partialResult: unknown }[];
+  getToolByName: (name: string) => unknown;
+  hasBuiltInTool: (name: string) => boolean;
+  messages: readonly unknown[];
+  modelMentions?: readonly unknown[];
+  subscribe?: (listener: (event: Event & { type: string }) => void) => () => void;
+  settleInFlightMessagePersistence?: () => Promise<void>;
 }
 
 /** A tool card of the replay that still waits for its result. */
@@ -183,29 +195,96 @@ async function createFrame(current: Session): Promise<Frame> {
   return { frame };
 }
 
+/** What one panel draws, the chat or a subagent of it, and what its last paint left. */
+interface Target {
+  /** The subagent's registry ID; the chat itself has none. */
+  agent?: string;
+  /** The subagent's transcript file: what is drawn once it has no session. */
+  transcript?: string;
+  /** 0 until the panel asks. */
+  columns: number;
+  /** The reply being written, which the session does not hold yet. */
+  streaming?: Event["message"];
+  intent?: string;
+  /** When each running call started. */
+  started: Map<string, number>;
+  /** Finished turns' rows, by their first entry: a turn that did not change is not drawn again. */
+  drawn: Map<string, Turn>;
+  /** What the bridge holds, by part ID. */
+  sent: Map<string, string>;
+  order: string;
+  timer?: NodeJS.Timeout;
+  next: number;
+  painting: boolean;
+  again: boolean;
+  /** The subagent's session being listened to, how to stop, and its catching up. */
+  watched?: { session: Session; stop: () => void; ready: Promise<void> };
+  /** A finished subagent's transcript as last read, by the file's time and size. */
+  read?: { stamp: string; session: Session };
+}
+
+function newTarget(agent?: string): Target {
+  return { agent, columns: 0, started: new Map(), drawn: new Map(), sent: new Map(), order: "", next: 0, painting: false, again: false };
+}
+
+/** Take from a session's event what the session itself does not hold. */
+function note(state: Target, name: string, event: Event): void {
+  switch (name) {
+    case "agent_end":
+      state.streaming = undefined;
+      state.intent = undefined;
+      state.started.clear();
+      return;
+    case "message_start":
+    case "message_update":
+      if (event.message?.role === "assistant") state.streaming = event.message;
+      return;
+    case "message_end":
+      if (event.message?.role === "assistant") state.streaming = undefined;
+      return;
+    case "tool_execution_start": {
+      state.started.set(event.toolCallId!, Date.now());
+      const stated = event.intent ?? event.args?.i;
+      if (typeof stated === "string" && stated) state.intent = stated;
+      return;
+    }
+    case "tool_execution_end":
+      state.started.delete(event.toolCallId!);
+  }
+}
+
+/** A finished subagent as a session that does nothing more: its transcript, drawn with the chat's tools. */
+async function fromTranscript(file: string, main: Session): Promise<Session> {
+  // Opened to read: nothing is written, claimed or noted as the last session.
+  const sessionManager = await SessionManager.open(file, undefined, undefined, { suppressBreadcrumb: true, throwIfMissing: true });
+  const branch = sessionManager.getBranch();
+  const todos = getLatestTodoPhasesFromEntries(branch);
+  return {
+    isStreaming: false,
+    sessionManager,
+    messages: branch.flatMap((entry) => (entry.type === "message" ? [entry.message] : [])),
+    modelMentions: [],
+    extensionRunner: main.extensionRunner,
+    getToolByName: (name) => main.getToolByName(name),
+    hasBuiltInTool: (name) => main.hasBuiltInTool(name),
+    getTodoPhases: () => todos,
+    activeToolExecutionUpdates: () => [],
+  };
+}
+
 export default function webchatTerminal(omp: Api): void {
-  let columns = 0;
   let latest: Context | undefined;
   let terminal: Promise<Frame> | undefined;
-  /** The reply being written, which the session does not hold yet. */
-  let streaming: Event["message"];
-  let intent: string | undefined;
-  const started = new Map<string, number>();
-  /** Finished turns' rows, by their first entry: a turn that did not change is not drawn again. */
-  const drawn = new Map<string, Turn>();
-  /** What the bridge holds, by part ID. */
-  const sent = new Map<string, string>();
-  let order = "";
-  let timer: NodeJS.Timeout | undefined;
   let ticker: NodeJS.Timeout | undefined;
-  let next = 0;
-  let painting = false;
-  let again = false;
+  let unsubscribe: (() => void) | undefined;
+  const chat = newTarget();
+  /** By agent ID, the chat's own under "". */
+  const targets = new Map<string, Target>([["", chat]]);
 
   const environment = () => staticEnvironment(currentTheme(), { now: Date.now(), reduceMotion: true, spinnerInterval: 0, hyperlinks: false });
 
   /** One turn of the transcript, through the history replay and block presenters omp's terminal uses. */
-  const replay = (ui: Frame, current: Session, entries: unknown[], live: boolean): Replay => {
+  const replay = (ui: Frame, current: Session, state: Target, entries: unknown[], live: boolean): Replay => {
     const helpers = new UiHelpers({});
     const display = {
       toolOutputExpanded: signal(false),
@@ -266,7 +345,7 @@ export default function webchatTerminal(omp: Api): void {
       // The calls still running, with the output they have so far.
       const updates = current.activeToolExecutionUpdates();
       for (const [id, card] of pending) {
-        card.setExecutionStarted(id, started.get(id));
+        card.setExecutionStarted(id, state.started.get(id));
         const update = updates.find((entry) => entry.toolCallId === id);
         if (update) card.updateResult(update.partialResult, true, id);
       }
@@ -277,7 +356,7 @@ export default function webchatTerminal(omp: Api): void {
         let previous: Block | undefined;
         const env = environment();
         for (const block of replica.blocks() as Block[]) {
-          const painted: string[] = renderBlock(block.node, columns, { env }).rows;
+          const painted: string[] = renderBlock(block.node, state.columns, { env }).rows;
           if (painted.length === 0) continue;
           if (previous && !previous.spacedBelow && !(previous.compact() && block.compact())) rows.push("");
           rows.push(...painted);
@@ -305,11 +384,11 @@ export default function webchatTerminal(omp: Api): void {
   };
 
   /** The live rows under the transcript: the working row and the todo list. */
-  const dock = (ui: Frame, current: Session): string[] => {
+  const dock = (ui: Frame, current: Session, state: Target): string[] => {
     ui.frame.hud.todo.phases.set(current.getTodoPhases());
     ui.frame.hud.status.row.set(
       current.isStreaming
-        ? { kind: "working", spec: { label: intent ?? "Working…", startedAt: current.runStartedAt ?? Date.now() } }
+        ? { kind: "working", spec: { label: state.intent ?? "Working…", startedAt: current.runStartedAt ?? Date.now() } }
         : undefined,
     );
     const env = environment();
@@ -317,7 +396,7 @@ export default function webchatTerminal(omp: Api): void {
       try {
         // Without the composer box and status line: the app's own input sits beside the panel.
         return resolveChildren(() => jsx("col", { children: ui.frame.shell.dock.views(DOCK) }))().flatMap(
-          (node: unknown) => renderBlock(node, columns, { env }).rows,
+          (node: unknown) => renderBlock(node, state.columns, { env }).rows,
         );
       } finally {
         dispose();
@@ -325,12 +404,58 @@ export default function webchatTerminal(omp: Api): void {
     });
   };
 
-  /** Every part of the screen, top to bottom. */
-  const screen = async (): Promise<Part[] | undefined> => {
-    const current: Session | null | undefined = AgentRegistry.global().get("Main")?.session;
-    if (!current) return undefined;
-    terminal ??= createFrame(current);
+  const unwatch = (state: Target): void => {
+    if (!state.watched) return;
+    state.watched.stop();
+    state.watched = undefined;
+    state.streaming = undefined;
+    state.intent = undefined;
+    state.started.clear();
+  };
+
+  /** Listen to a subagent's session: `omp.on` only hears the chat's own. */
+  const watch = (state: Target, session: Session): Promise<void> => {
+    if (state.watched?.session === session) return state.watched.ready;
+    unwatch(state);
+    const stop = session.subscribe!((event) => {
+      note(state, event.type, event);
+      schedule(state);
+    });
+    // One on a worker thread sends its transcript only once listened to: this waits for it.
+    const ready = session.settleInFlightMessagePersistence?.() ?? Promise.resolve();
+    state.watched = { session, stop, ready };
+    return ready;
+  };
+
+  /** The session `state` draws: the chat's, a subagent's, or a finished subagent's as saved. */
+  const source = async (state: Target, main: Session): Promise<Session> => {
+    if (!state.agent) return main;
+    let ref = AgentRegistry.global().get(state.agent);
+    // The registry is the process's: after `/new`, the name may be another chat's agent.
+    if (ref?.sessionFile && state.transcript && resolve(ref.sessionFile) !== resolve(state.transcript)) ref = undefined;
+    if (ref?.session) {
+      state.read = undefined;
+      await watch(state, ref.session);
+      return ref.session;
+    }
+    // Parked, finished or from before this omp: read, never revived.
+    unwatch(state);
+    const file = state.transcript ?? ref?.sessionFile;
+    if (!file) throw new Error(`No transcript for agent ${state.agent}`);
+    const { mtimeMs, size } = statSync(file);
+    const stamp = `${mtimeMs}:${size}`;
+    if (state.read?.stamp !== stamp) state.read = { stamp, session: await fromTranscript(file, main) };
+    return state.read.session;
+  };
+
+  /** Every part of a target's screen, top to bottom. */
+  const screen = async (state: Target): Promise<Part[] | undefined> => {
+    const main: Session | null | undefined = AgentRegistry.global().get("Main")?.session;
+    if (!main) return undefined;
+    terminal ??= createFrame(main);
     const ui = await terminal;
+    const current = await source(state, main);
+    const { columns, streaming, drawn } = state;
 
     const turns: Entry[][] = [];
     for (const entry of current.sessionManager.getBranch()) {
@@ -363,7 +488,7 @@ export default function webchatTerminal(omp: Api): void {
         const sig = `${columns}:${turn.length}:${turn[turn.length - 1]!.id}:${jobs}`;
         let known = live ? undefined : drawn.get(id);
         if (known?.sig !== sig) {
-          const view = replay(ui, current, turn, live);
+          const view = replay(ui, current, state, turn, live);
           known = { sig, rows: view.paint() };
           fresh.push({ view, known });
           if (!live) drawn.set(id, known);
@@ -395,123 +520,144 @@ export default function webchatTerminal(omp: Api): void {
     }
 
     const parts: Part[] = [];
-    const welcome = ui.frame.welcomeBlock;
+    // The welcome card is omp's own start, not a subagent's.
+    const welcome = state.agent ? undefined : ui.frame.welcomeBlock;
     if (index >= 0) parts.push({ id: "earlier", text: `\x1b[2m … ${index + 1} earlier turns not shown\x1b[0m` });
     else if (welcome) parts.push({ id: "welcome", text: renderBlock(welcome.node, columns, { env: environment() }).rows.join("\n") });
-    parts.push(...history, { id: "dock", text: dock(ui, current).join("\n") });
+    parts.push(...history, { id: "dock", text: dock(ui, current, state).join("\n") });
     return parts;
   };
 
-  const publish = (report: object): void => latest?.ui.setStatus?.(KEY, JSON.stringify({ cols: columns, ...report }));
+  const publish = (state: Target, cols: number, report: object): void =>
+    latest?.ui.setStatus?.(KEY, JSON.stringify({ agent: state.agent, cols, ...report }));
 
-  const paint = async (): Promise<void> => {
-    if (painting) {
-      again = true;
+  const paint = async (state: Target): Promise<void> => {
+    if (state.painting) {
+      state.again = true;
       return;
     }
-    painting = true;
+    state.painting = true;
     try {
       do {
-        again = false;
-        if (!columns) return;
+        state.again = false;
+        const width = state.columns;
+        if (!width) return;
         const at = performance.now();
-        const width = columns;
-        const parts = await screen();
-        next = Date.now() + Math.max(MIN_GAP_MS, COST_FACTOR * (performance.now() - at));
+        const parts = await screen(state);
+        state.next = Date.now() + Math.max(MIN_GAP_MS, COST_FACTOR * (performance.now() - at));
         if (!parts) return;
         // Resized while it was painted: the rows are of two widths.
-        if (width !== columns) {
-          again = true;
+        if (width !== state.columns) {
+          state.again = true;
           continue;
         }
         const changed: Record<string, string> = {};
-        for (const { id, text } of parts) if (sent.get(id) !== text) changed[id] = text;
+        for (const { id, text } of parts) if (state.sent.get(id) !== text) changed[id] = text;
         const ids = parts.map((part) => part.id);
         const joined = ids.join(" ");
-        if (joined === order && Object.keys(changed).length === 0) continue;
-        const reset = order === "";
-        order = joined;
-        sent.clear();
-        for (const { id, text } of parts) sent.set(id, text);
-        publish({ order: ids, changed, reset });
-      } while (again);
+        if (joined === state.order && Object.keys(changed).length === 0) continue;
+        const reset = state.order === "";
+        state.order = joined;
+        state.sent.clear();
+        for (const { id, text } of parts) state.sent.set(id, text);
+        publish(state, width, { order: ids, changed, reset });
+      } while (state.again);
     } catch (error) {
       console.warn(error);
-      publish({ error: error instanceof Error ? error.message : String(error) });
+      publish(state, state.columns, { error: error instanceof Error ? error.message : String(error) });
     } finally {
-      painting = false;
+      state.painting = false;
     }
   };
 
-  const schedule = (): void => {
-    if (!columns || timer) return;
-    timer = setTimeout(
+  const schedule = (state: Target): void => {
+    if (!state.columns || state.timer) return;
+    state.timer = setTimeout(
       () => {
-        timer = undefined;
-        void paint();
+        state.timer = undefined;
+        void paint(state);
       },
-      Math.max(0, next - Date.now()),
+      Math.max(0, state.next - Date.now()),
     );
-    timer.unref?.();
+    state.timer.unref?.();
   };
 
-  const forget = (): void => {
-    drawn.clear();
-    sent.clear();
-    order = "";
+  const forget = (state: Target): void => {
+    state.drawn.clear();
+    state.sent.clear();
+    state.order = "";
   };
 
-  const on = (name: string, handle?: (event: Event) => void): void => {
+  /** Whether a target's screen can change with no event to say so. */
+  const working = (state: Target): boolean => {
+    if (!state.agent) return AgentRegistry.global().get("Main")?.session?.isStreaming === true;
+    // The working row counts the seconds; one run elsewhere only grows its transcript.
+    return state.watched ? state.watched.session.isStreaming : AgentRegistry.global().get(state.agent)?.status === "running";
+  };
+
+  const on = (name: string, handle?: () => void): void => {
     omp.on(name, (event, context) => {
       // Only the chat's own session; subagents load extensions too.
       if (!context.hasUI) return;
       latest = context;
-      handle?.(event);
-      schedule();
+      note(chat, name, event);
+      handle?.();
+      schedule(chat);
     });
   };
 
   on("session_start");
-  on("session_switch", forget);
+  on("session_switch", () => {
+    // The other targets were the previous session's subagents.
+    for (const state of targets.values()) {
+      if (state === chat) continue;
+      unwatch(state);
+      clearTimeout(state.timer);
+      state.columns = 0;
+      targets.delete(state.agent!);
+    }
+    forget(chat);
+  });
   on("session_tree");
-  on("session_compact", forget);
+  on("session_compact", () => forget(chat));
   on("agent_start");
   on("turn_end");
-  on("agent_end", () => {
-    streaming = undefined;
-    intent = undefined;
-    started.clear();
-  });
-  for (const name of ["message_start", "message_update"]) {
-    on(name, ({ message }) => {
-      if (message?.role === "assistant") streaming = message;
-    });
-  }
-  on("message_end", ({ message }) => {
-    if (message?.role === "assistant") streaming = undefined;
-  });
-  on("tool_execution_start", (event) => {
-    started.set(event.toolCallId!, Date.now());
-    const stated = event.intent ?? event.args?.i;
-    if (typeof stated === "string" && stated) intent = stated;
-  });
+  on("agent_end");
+  on("message_start");
+  on("message_update");
+  on("message_end");
+  on("tool_execution_start");
   on("tool_execution_update");
-  on("tool_execution_end", (event) => started.delete(event.toolCallId!));
+  on("tool_execution_end");
 
   omp.registerCommand("webchat-terminal", {
-    description: "Draw the chat as the terminal does (used by the web app)",
+    description: "Draw the chat or a subagent as the terminal does (used by the web app)",
     handler: async (args, context) => {
-      const wanted = Number(args.trim());
-      if (!Number.isInteger(wanted) || wanted <= 0) return;
+      // `<columns>` for the chat, `<columns> {"agent", "transcript"}` for a subagent.
+      const match = /^\s*(\d+)(?:\s+(\{.*\}))?\s*$/.exec(args);
+      const wanted = Number(match?.[1]);
+      if (!match || wanted <= 0) return;
       latest = context;
-      columns = wanted;
-      forget();
+      let state = chat;
+      if (match[2]) {
+        const asked = JSON.parse(match[2]) as { agent: string; transcript?: string };
+        const known = targets.get(asked.agent);
+        if (known) state = known;
+        else targets.set(asked.agent, (state = newTarget(asked.agent)));
+        state.transcript = asked.transcript;
+      }
+      state.columns = wanted;
+      forget(state);
       ticker ??= setInterval(() => {
-        // The working row counts the seconds.
-        if (AgentRegistry.global().get("Main")?.session?.isStreaming) schedule();
+        for (const each of targets.values()) if (working(each)) schedule(each);
       }, TICK_MS);
       ticker.unref?.();
-      await paint();
+      // A subagent parked or revived changes where its screen comes from.
+      unsubscribe ??= AgentRegistry.global().onChange(({ ref }) => {
+        const changed = targets.get(ref.id);
+        if (changed) schedule(changed);
+      });
+      await paint(state);
     },
   });
 }

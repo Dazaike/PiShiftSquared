@@ -270,6 +270,57 @@ test("the terminal panel reads the screen omp draws, then only what changed", as
   expect(await read(first.version)).toMatchObject({ order: ["welcome", "turn:0", "dock"], parts: [{ id: "dock", text: "working" }] });
 });
 
+const readScreen = async (id: string, since = 0): Promise<TerminalUpdate> =>
+  (await api<{ data: TerminalUpdate }>("GET", `/api/session/${id}/terminal?cols=80&since=${since}`)).body.data;
+
+/** A chat with the subagent `Probe`, which has finished its turn. */
+async function spawned(): Promise<{ id: string; child: string }> {
+  const id = await newSession();
+  await api("POST", `/api/session/${id}/prompt`, { text: "spawn" });
+  await eventOf(id, "session.execution.succeeded");
+  const children = await api<{ data: SessionInfo[] }>("GET", `/api/session?parentID=${id}`);
+  return { id, child: children.body.data[0]!.id };
+}
+
+const drawnBy = (): string[] =>
+  ompCommands()
+    .map((command) => String(command.message))
+    .filter((message) => message.startsWith("/webchat-"));
+
+test("a subagent's terminal is drawn by its parent's omp, on a screen of its own", async () => {
+  const { id, child } = await spawned();
+  const parent = await readScreen(id);
+  const first = await readScreen(child);
+  expect(first.parts).toEqual([
+    { id: "turn:0", text: `Probe from ${join(root, "Probe.jsonl")}` },
+    { id: "dock", text: "> " },
+  ]);
+
+  // Looking at the subagent left the chat's screen as it was.
+  expect(await readScreen(id, parent.version)).toEqual({ ...parent, parts: [] });
+  expect(await readScreen(id)).toEqual(parent);
+
+  const updates = (session: string) =>
+    events.filter((event) => sessionOf(event) === session && event.type === "session.terminal.updated").length;
+  const before = updates(id);
+  await api("POST", `/api/session/${id}/prompt`, { text: "redraw Probe" });
+  await eventOf(child, "session.terminal.updated", 2);
+  expect(await readScreen(child, first.version)).toMatchObject({ order: ["turn:0", "dock"], parts: [{ id: "dock", text: "working" }] });
+  expect(updates(id)).toBe(before);
+});
+
+test("a finished subagent is drawn from its transcript by a new omp, without reviving it", async () => {
+  const { id, child } = await spawned();
+  expect((await api("POST", `/api/session/${id}/restart`, {})).status).toBe(200);
+  const sent = drawnBy().length;
+  expect((await readScreen(child)).parts[0]).toEqual({ id: "turn:0", text: `Probe from ${join(root, "Probe.jsonl")}` });
+  // Asked for its screen and nothing else: no prompt to it, no revival.
+  expect(drawnBy().slice(sent)).toEqual([
+    `/webchat-terminal 80 ${JSON.stringify({ agent: "Probe", transcript: join(root, "Probe.jsonl") })}`,
+  ]);
+  expect((await api("GET", `/api/session/${child}/message`)).status).toBe(200);
+});
+
 test("side questions are answered one at a time, outside the chat", async () => {
   const id = await newSession();
   const ask = (prompt: string) => api<{ data?: { text: string }; message?: string }>("POST", `/api/session/${id}/generate`, { prompt });

@@ -541,13 +541,14 @@ export function createRoutes({ store, catalog, live, processes, shutdown, cwd, c
     }),
     // The app has closed: stop everything agents started, then exit.
     route("POST", "/api/shutdown", () => shutdown()),
-    // The chat as omp's terminal draws it, at the Terminal panel's width: the parts changed since `since`.
+    // The chat or subagent as omp's terminal draws it, at the Terminal panel's width: the parts changed since `since`.
     route("GET", "/api/session/:id/terminal", async ({ params, query }) => {
       const cols = Number(query.get("cols"));
       if (!Number.isInteger(cols) || cols < 20 || cols > 500) throw invalid('"cols" must be a width from 20 to 500');
-      const current = chat(params[0]!);
+      const record = sessionRecord(params[0]!);
+      const current = live.main(store.root(record));
       try {
-        const screen = await current.terminal(cols);
+        const screen = await current.terminal(cols, record.parent ? record : undefined);
         return { data: screen.since(Number(query.get("since")) || 0) };
       } catch (error) {
         throw new HttpError(500, "TerminalError", error instanceof Error ? error.message : String(error));

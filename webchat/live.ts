@@ -81,6 +81,15 @@ export interface Subagent {
   inFlight: Set<string>;
 }
 
+/** A screen the Terminal panel reads: the chat's, or one of its subagents'. */
+interface Panel {
+  /** The chat or subagent drawn, under whose ID its updates go out. */
+  record: SessionRecord;
+  screen: TerminalScreen;
+  /** The omp that was asked to draw it. */
+  drawing?: OmpProcess;
+}
+
 interface BashResult {
   exitCode?: number;
   cancelled?: boolean;
@@ -114,10 +123,8 @@ export class LiveSession {
   private lastActive = Date.now();
   /** The old omp on its way out; a new one waits, or it finds the chat still held. */
   private releasing?: Promise<void>;
-  /** What the Terminal panel shows, kept after omp stops: nothing changes without one. */
-  private readonly screen = new TerminalScreen();
-  /** The omp that was asked to draw the screen. */
-  private drawing?: OmpProcess;
+  /** By agent name, the chat's own under "". Kept after omp stops: nothing changes without one. */
+  private readonly panels = new Map<string, Panel>();
 
   constructor(
     private readonly context: LiveContext,
@@ -300,7 +307,9 @@ export class LiveSession {
     this.omp = omp;
     void omp.exit.then((code) => this.exited(omp, code));
     // Not awaited: the panel waits for the screen itself.
-    if (this.screen.cols) void this.draw(omp).catch((error) => this.screen.fail(error));
+    for (const panel of this.panels.values()) {
+      if (panel.screen.cols) void this.draw(omp, panel).catch((error) => panel.screen.fail(error));
+    }
     return omp;
   }
 
@@ -362,34 +371,43 @@ export class LiveSession {
     if (Boolean(state.planModeEnabled) !== on) throw new Error("omp refused to change plan mode");
   }
 
-  /** The chat's terminal at `cols` columns, starting omp when there is none to draw it. */
-  async terminal(cols: number): Promise<TerminalScreen> {
-    const screen = this.screen;
+  /**
+   * The terminal of the chat, or of its subagent `agent`, at `cols` columns, starting omp when
+   * there is none to draw it.
+   */
+  async terminal(cols: number, agent?: SessionRecord): Promise<TerminalScreen> {
+    const key = agent?.agentName ?? "";
+    let panel = this.panels.get(key);
+    if (!panel) this.panels.set(key, (panel = { record: agent ?? this.record, screen: new TerminalScreen() }));
+    const { screen } = panel;
     const stale = screen.cols !== cols || !screen.version;
     // Drawn by the running omp already, or by one since stopped: nothing has happened since.
-    if (!stale && (!this.omp || this.drawing === this.omp)) return screen;
+    if (!stale && (!this.omp || panel.drawing === this.omp)) return screen;
     screen.resize(cols);
     const drawn = screen.drawn();
     drawn.catch(() => {});
     const running = this.omp;
     const omp = await this.process();
     // An omp started just now was asked as it started.
-    if (running || this.drawing !== omp) await this.draw(omp);
+    if (running || panel.drawing !== omp) await this.draw(omp, panel);
     await drawn;
     return screen;
   }
 
-  private async draw(omp: OmpProcess): Promise<void> {
-    this.drawing = omp;
+  private async draw(omp: OmpProcess, panel: Panel): Promise<void> {
+    panel.drawing = omp;
+    const { record, screen } = panel;
+    // A subagent has no omp of its own: its parent's draws it, from the transcript once it is gone.
+    const agent = record.parent ? ` ${JSON.stringify({ agent: record.agentName, transcript: record.transcript })}` : "";
     this.quiet++;
     try {
       await omp.request({
         type: "prompt",
-        message: `/webchat-terminal ${this.screen.cols}`,
+        message: `/webchat-terminal ${screen.cols}${agent}`,
         streamingBehavior: this.record.running ? "steer" : undefined,
       });
     } catch (error) {
-      this.drawing = undefined;
+      panel.drawing = undefined;
       throw error;
     } finally {
       this.quiet--;
@@ -400,8 +418,10 @@ export class LiveSession {
     if (omp.stopping) return;
     // The screen's clock ticks on its own: it is no sign of work, so it leaves `lastActive` alone.
     if (frame.type === "extension_ui_request" && frame.statusKey === "webchat.terminal") {
-      const version = this.screen.apply(JSON.parse(String(frame.statusText)) as TerminalReport);
-      if (version) this.context.store.publish("session.terminal.updated", { sessionID: this.record.id, version });
+      const report = JSON.parse(String(frame.statusText)) as TerminalReport;
+      const panel = this.panels.get(report.agent ?? "");
+      const version = panel?.screen.apply(report);
+      if (version) this.context.store.publish("session.terminal.updated", { sessionID: panel!.record.id, version });
       return;
     }
     this.lastActive = Date.now();

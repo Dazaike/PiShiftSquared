@@ -2,6 +2,8 @@
 
 /** One `webchat.terminal` status: the parts that changed, and every part's ID in order. */
 export interface TerminalReport {
+  /** The subagent drawn; absent for the chat itself. */
+  agent?: string;
   cols: number;
   order?: string[];
   changed?: Record<string, string>;
