@@ -6,7 +6,7 @@
 
 import { isPrompt, REVERT_ENTRY, stagedRevert, type BranchEntry, type RevertCommand, type RevertMarker } from "./revert";
 
-type Entry = BranchEntry & { id: string; message?: BranchEntry["message"] & { timestamp?: number } };
+type Entry = BranchEntry & { id: string; timestamp?: string; message?: BranchEntry["message"] & { timestamp?: number } };
 
 interface Context {
   ui?: { setStatus?: (key: string, text: string | undefined) => void };
@@ -37,7 +37,8 @@ async function rewind(omp: Api, context: Context, command: RevertCommand): Promi
   } else {
     const target = sessionManager
       .getEntries()
-      .find((entry) => isPrompt(entry) && (entry.message!.timestamp === command.at || entry.id.padEnd(14, "0") === command.suffix));
+       // A custom message's entry carries the time of its message.
+      .find((entry) => isPrompt(entry) && ((entry.message?.timestamp ?? Date.parse(entry.timestamp ?? "")) === command.at || entry.id.padEnd(14, "0") === command.suffix));
     if (!target) throw new Error("omp has no record of that message");
     let leaf = staged?.leaf;
     if (!leaf) {

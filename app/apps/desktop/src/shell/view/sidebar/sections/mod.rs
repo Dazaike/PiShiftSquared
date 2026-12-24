@@ -18,6 +18,11 @@ pub(crate) use row::session_facts;
 pub(super) use row::touch_action_buckets;
 pub(crate) use menu::{run_session_menu, run_tab_menu, session_add_to, tab_menu_lines};
 
+/// The list's empty space, right-clicked: what can be done with no row.
+pub(crate) fn blank_menu(s: &mut App, press: rune::PointerPress, tx: &mut Tx) {
+    menu::blank(s, press.into(), tx);
+}
+
 use super::*;
 use crate::tabs::sections::{self as sec, Entry, LIVE};
 use opencode_i18n::t;
@@ -385,6 +390,7 @@ pub(crate) fn list(s: &App, p: &Pal, lead: Option<El>) -> El {
         .a11y_hidden();
     let frame = col()
         .key("sidebar-sections-frame")
+        .on_secondary_press(blank_menu)
         .w_full()
         .grow(1.0)
         .shrink()

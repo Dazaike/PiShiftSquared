@@ -213,8 +213,11 @@ pub fn user_bubble<S: TimelineHost>(
     let inline = quotes.is_some() && s.inline_quotes();
     let has_body = !body.trim().is_empty();
     let quotes_beside = !inline && quotes.is_some() && has_body;
+    let command = ui::slash_command(body);
     let scan = crate::user_markdown::scan_str(body);
-    let (words, plain_shown, fold) = if scan.is_active() {
+    let (words, plain_shown, fold) = if let Some(command) = command {
+        (ui::command_face(p, command, ink), Some(body.to_owned()), resolve_fold(s, session, fold, body))
+    } else if scan.is_active() {
         let resolved_fold = resolve_fold_scan(s, session, fold, body, scan);
         let md_vp = if scan.needs_block_width() {
             crate::user_markdown::block_viewport(s, session)

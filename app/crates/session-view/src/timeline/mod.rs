@@ -27,6 +27,7 @@ mod span;
 mod spec;
 mod stamp_cache;
 pub(crate) mod stream_prefix;
+mod shell_card;
 pub mod tail;
 mod tls;
 mod turn_cache;

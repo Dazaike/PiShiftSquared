@@ -20,10 +20,12 @@ const LABEL: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0).tracking(-0.04);
 
 pub use super::location_card::Location;
 
-/// The trigger: the 16 pt project avatar, the project's name, and for a session in one of the
-/// project's worktrees a slash, the worktree glyph and its name, muted until hovered or open.
+/// The location's two buttons: the 16 pt project avatar, which opens the location card, and the
+/// project's name (for a session in one of its worktrees a slash, the worktree glyph and its
+/// name), which opens the session's folder `dir` in the file manager. Both muted until hovered.
 /// `collapse` is the header's fit: 1 hides the worktree's name, 2 the project's too.
-pub fn trigger(s: &App, p: &Pal, project: Option<&opencode_kit::model::Project>, name: Option<&str>, worktree: Option<&str>, collapse: u8, launch: bool) -> El {
+#[allow(clippy::too_many_arguments)]
+pub fn trigger(s: &App, p: &Pal, project: Option<&opencode_kit::model::Project>, name: Option<&str>, worktree: Option<&str>, dir: Option<&str>, collapse: u8, launch: bool) -> El {
     let open = s.popup.open_at(TRIGGER);
     let ink = if open { p.text } else { p.muted };
     let projectless = name.is_none();
@@ -37,42 +39,48 @@ pub fn trigger(s: &App, p: &Pal, project: Option<&opencode_kit::model::Project>,
     } else {
         crate::icons::badge(s, p, project, name)
     };
-    let mut t = row()
-        .key(TRIGGER)
-        .role("button")
+    let button = |key: &'static str| row().key(key).role("button").h(28.0).center_y().radius(6.0).focus_default(p).hover_group();
+    let card = button(TRIGGER)
         .label(label.clone())
         .expanded(open)
-        .h(28.0)
-        .px(6.0)
-        .gap(8.0)
-        .center_y()
-        .radius(6.0)
-        .focus_default(p)
-        .shrink()
-        .min_w(0.0)
-        .hover_group()
+        .px(4.0)
         .menu_button(TRIGGER, |s: &mut App, tx: &mut Tx| super::location_card::open_card(s, tx))
         .child(crumb(badge.key("location-icon"), launch, 0));
+    // `session-identity-header.tsx:229,234`: `data-[expanded]:bg-v2-overlay-simple-overlay-hover`,
+    // and the location tooltip opens only when the trigger is collapsed (`collapse() > 0`).
+    let card = if open {
+        card.fill(p.hover)
+    } else {
+        let card = if projectless || collapse > 0 { card.help(label.clone()) } else { card };
+        card.hover(p.hover).press(p.pressed)
+    };
+    let mut words = button("location-folder").px(4.0).gap(8.0).shrink().min_w(0.0);
     if !projectless && collapse < 2 {
-        t = t.child(crumb(text(name.to_owned()).key("location-project").font(LABEL).color(ink).group_color(p.text).single_line().dir(rune::Direction::Auto), launch, 1));
+        words = words.child(crumb(text(name.to_owned()).key("location-project").font(LABEL).color(p.muted).group_color(p.text).single_line().dir(rune::Direction::Auto), launch, 1));
     }
     if let Some(w) = worktree {
         // `SessionHeaderSeparator gap 0`: the trigger's own gap each side, less the glyph's bearing.
-        t = t
+        words = words
             .child(crumb(text("/").key("location-worktree-slash").font(TextStyle::new(13.0, 440.0).lh(16.0)).color(p.icon_faint).mx(-0.5), launch, 2))
             .child(crumb(rune::icon(&ic::OUTLINE_WORKTREE, 16.0).key("location-worktree-icon").color(p.icon_muted), launch, 2));
         if collapse < 1 {
-            t = t.child(crumb(text(w.to_owned()).key("location-worktree").font(LABEL).color(ink).group_color(p.text).single_line().dir(rune::Direction::Auto), launch, 2));
+            words = words.child(crumb(text(w.to_owned()).key("location-worktree").font(LABEL).color(p.muted).group_color(p.text).single_line().dir(rune::Direction::Auto), launch, 2));
         }
     }
-    // `session-identity-header.tsx:229,234`: `data-[expanded]:bg-v2-overlay-simple-overlay-hover`,
-    // and the location tooltip opens only when the trigger is collapsed (`collapse() > 0`).
-    if open {
-        t.fill(p.hover)
-    } else {
-        let t = if projectless || collapse > 0 { t.help(label) } else { t };
-        t.hover(p.hover).press(p.pressed)
-    }
+    let shown = (!projectless && collapse < 2) || worktree.is_some();
+    let words = shown.then(|| match dir {
+        // A browser page has no file manager to open.
+        #[cfg(not(target_arch = "wasm32"))]
+        Some(dir) => {
+            let target = dir.to_owned();
+            words.label(label).help(dir.to_owned()).cursor(rune::Cursor::Pointer).hover(p.hover).press(p.pressed).on_press(move |s: &mut App, _: &mut Tx| {
+                let Err(e) = super::location_card::reveal_target(s, &target).and_then(|t| super::location_card::reveal(&t)) else { return };
+                crate::status_toast::fail(s, opencode_i18n::t!("common.requestFailed"), e);
+            })
+        }
+        _ => words,
+    });
+    row().key("location-buttons").center_y().shrink().min_w(0.0).child(card).children(words)
 }
 
 /// The worktree a session in `dir` runs in, by its folder's name: one of the project's worktrees

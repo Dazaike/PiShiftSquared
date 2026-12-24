@@ -27,12 +27,16 @@ export interface RevertCommand {
 export interface BranchEntry {
   type?: string;
   customType?: string;
+  /** Of a `custom_message`: who it came from. */
+  attribution?: string;
   data?: unknown;
   message?: { role?: string; synthetic?: boolean; attribution?: string };
 }
 
 /** Whether `entry` is something the user sent. */
-export function isPrompt({ type, message }: BranchEntry): boolean {
+export function isPrompt({ type, message, customType, attribution }: BranchEntry): boolean {
+  // A `/skill:` the user ran is kept as a custom message of theirs.
+  if (type === "custom_message") return customType === "skill-prompt" && attribution === "user";
   return type === "message" && message?.role === "user" && !message.synthetic && message.attribution !== "agent";
 }
 

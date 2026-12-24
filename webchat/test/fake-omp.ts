@@ -112,7 +112,11 @@ function tool(message: Frame, id: string, name: string, args: Frame, result: Fra
 
 async function turn(id: string, text: string): Promise<void> {
   send({ type: "agent_start" });
-  send({ type: "message_start", message: { role: "user", content: text, timestamp: 42 } });
+  // A `/skill:` reaches the chat as a message of its own kind, holding the skill's text.
+  const message = text.startsWith("/skill:")
+    ? { role: "custom", customType: "skill-prompt", attribution: "user", content: "The whole skill", timestamp: 42 }
+    : { role: "user", content: text, timestamp: 42 };
+  send({ type: "message_start", message });
   if (text === "ask") {
     const args = {
       html: '<form><fieldset><legend>Pick</legend><label><input type="radio" name="s" value="a">A</label></fieldset></form>',
@@ -202,6 +206,11 @@ async function turn(id: string, text: string): Promise<void> {
       "toolUse",
     );
     send({ type: "tool_execution_start", toolCallId: "call-bash", toolName: "bash", args });
+    if (text === "watch") {
+      const view = { rows: [{ depth: 0, text: "echo hi", active: true }], elapsedMs: 500 };
+      const statusText = JSON.stringify({ id: "call-bash", view });
+      send({ type: "extension_ui_request", id: "shell", method: "setStatus", statusKey: "webchat.shell", statusText });
+    }
     tool(message, "call-bash", "bash", args, { content: [{ type: "text", text: "hi" }], details: {} });
     step([{ type: "text", text: "Done." }], "stop");
   }

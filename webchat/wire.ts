@@ -382,6 +382,8 @@ export interface OmpMessage {
   timestamp?: number;
   synthetic?: boolean;
   attribution?: string;
+  /** A `custom` message's kind, such as the `/skill:` a user ran. */
+  customType?: string;
   provider?: string;
   model?: string;
   usage?: OmpUsage;
@@ -398,6 +400,27 @@ export interface OmpMessage {
   exitCode?: number;
   cancelled?: boolean;
   truncated?: boolean;
+}
+
+/** One row of a running command's card, as omp's terminal draws it. */
+export interface ShellRow {
+  depth: number;
+  text: string;
+  /** The row being run. */
+  active?: boolean;
+  failed?: boolean;
+  /** What omp notes beside it: how long it took, or a loop's count and variable. */
+  note?: string;
+}
+
+/** A running command's card, from `omp-shell.ts`. */
+export interface ShellView {
+  rows: ShellRow[];
+  /** The latest output lines. */
+  output?: string;
+  /** Output lines above those. */
+  earlier?: number;
+  elapsedMs: number;
 }
 
 export interface OmpToolResult {

@@ -29,6 +29,7 @@ import {
   type ModelRef,
   type OmpBtwTurn,
   type OmpFrame,
+  type ShellView,
   type OmpMessage,
   type OmpState,
   type RosterEntry,
@@ -251,6 +252,8 @@ export class LiveSession {
         REVERT_EXTENSION,
         "--extension",
         TERMINAL_EXTENSION,
+        "--extension",
+        SHELL_EXTENSION,
         ...args,
       ],
       cwd: this.record.directory,
@@ -425,6 +428,13 @@ export class LiveSession {
       return;
     }
     this.lastActive = Date.now();
+    if (frame.type === "extension_ui_request" && frame.statusKey === "webchat.shell") {
+      const { id, view } = JSON.parse(String(frame.statusText)) as { id: string; view: ShellView };
+      // The call is the chat's, or else a subagent's.
+      if (this.translator.shellView(id, view)) return;
+      for (const child of this.children.values()) if (child.translator.shellView(id, view)) return;
+      return;
+    }
     // omp leaves plan mode as a plan is approved, and carries it out in the same run.
     if (
       this.record.agent === "plan" &&
@@ -1037,6 +1047,8 @@ const AGENTS_EXTENSION = fileURLToPath(new URL("./omp-agents.ts", import.meta.ur
 const SESSION_EXTENSION = fileURLToPath(new URL("./omp-session.ts", import.meta.url));
 const REVERT_EXTENSION = fileURLToPath(new URL("./omp-revert.ts", import.meta.url));
 const TERMINAL_EXTENSION = fileURLToPath(new URL("./omp-terminal.ts", import.meta.url));
+/** Loaded into each omp: reports a running command's card as omp's terminal draws it. */
+const SHELL_EXTENSION = fileURLToPath(new URL("./omp-shell.ts", import.meta.url));
 
 export class Live {
   private readonly sessions = new Map<string, LiveSession>();

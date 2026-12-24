@@ -164,6 +164,21 @@ fn run(s: &mut App, uids: &[String], id: &str, tx: &mut Tx) {
     }
 }
 
+/// A right-click on the list's empty space.
+pub(super) fn blank(s: &mut App, at: PopupAnchor, tx: &mut Tx) {
+    let closed = s.gestures.closed.entries().next().is_some();
+    let menu = Menu::new(t!("rune.sections.reopenClosedChat"))
+        .min_width(192.0)
+        .item(Item::new("reopen", t!("rune.sections.reopenClosedChat")).enabled(closed));
+    tx.instant();
+    popup::open(s, menu, at, tx, |s: &mut App, picked, tx| {
+        if picked == Some("reopen") {
+            tx.instant();
+            s.reopen_closed(None, false, tx);
+        }
+    });
+}
+
 /// A right-click on section `id`'s header in the Recent sidebar: rename, fold, remove.
 pub(super) fn recent_header(s: &mut App, id: &str, collapsed: bool, at: PopupAnchor, tx: &mut Tx) {
     let Some(section) = sec::state(s).doc.get(id).cloned() else { return };

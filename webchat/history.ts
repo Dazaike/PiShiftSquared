@@ -41,7 +41,14 @@ interface Entry {
   customType?: string;
   data?: { phases?: TodoPhase[] };
   /** An `async-result` entry: the background jobs it reports. */
-  details?: { jobs?: { jobId: string; status?: string; exitCode?: number }[] };
+  details?: {
+    jobs?: { jobId: string; status?: string; exitCode?: number }[];
+    /** A `skill-prompt` entry: the skill and what was typed with it. */
+    name?: string;
+    args?: string;
+    prompt?: string;
+  };
+  attribution?: string;
   /** A late usage record: the leaf the session was on when it was written. */
   activeLeafId?: string | null;
 }
@@ -205,6 +212,14 @@ export function parseHistory(text: string, cwd: string, child = false): History 
       continue;
     }
     if (entry.type === "custom_message") {
+      // Shown as what was typed, not as the skill's whole text that omp sends the model.
+      if (entry.customType === "skill-prompt" && entry.attribution === "user") {
+        const { name, args, prompt } = entry.details ?? {};
+        const files = userFiles(entry.content);
+        const text = prompt ?? `/skill:${name}${args ? ` ${args}` : ""}`;
+        messages.push({ id, type: "user", time, text, ...(files.length && { files }) });
+        continue;
+      }
       if (entry.customType === "async-result") {
         for (const job of entry.details?.jobs ?? []) {
           const metadata = background.get(job.jobId);

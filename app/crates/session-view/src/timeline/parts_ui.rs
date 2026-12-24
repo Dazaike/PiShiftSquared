@@ -4,12 +4,13 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use opencode_kit::model::{self, Message, Transcript};
-use rune::{Color, El, col, el, row, text};
+use rune::{Color, El, col, el, icon, row, text};
+use rune_theme_opencode::icons as ic;
 
 use super::{PENDING_H, markdown_style};
 use crate::focus::FocusExt;
 use crate::palette::Pal;
-use crate::style::INSTANT;
+use crate::style::{INSTANT, UI, UI_MED};
 
 pub(super) struct BubbleChrome {
     pub(super) bubble: El,
@@ -61,7 +62,40 @@ pub(super) fn user_bubble_shell(
     BubbleChrome { bubble, surface }
 }
 
+/// A sent slash command's name, whether it runs a skill, and the words after it. The slash and
+/// `skill:` are how it was typed, not what it says.
+pub(super) fn slash_command(body: &str) -> Option<(&str, bool, &str)> {
+    let rest = body.trim().strip_prefix('/')?;
+    let (head, args) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+    let (name, skill) = head.strip_prefix("skill:").map_or((head, false), |name| (name, true));
+    // A path such as `/etc/hosts` is words.
+    let named = name.starts_with(|c: char| c.is_ascii_lowercase())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':'));
+    named.then(|| (name, skill, args.trim()))
+}
+
+/// A slash command in its bubble: its name boxed in the accent, the words after it below.
 #[inline(never)]
+pub(super) fn command_face(p: &Pal, (name, skill, args): (&str, bool, &str), ink: Color) -> El {
+    let kind = if skill { opencode_i18n::t!("rune.session.commandSkill") } else { opencode_i18n::t!("rune.session.command") };
+    let chip = row()
+        .key("command-chip")
+        .h(28.0)
+        .pl(8.0)
+        .pr(10.0)
+        .gap(7.0)
+        .center_y()
+        .radius(8.0)
+        .border(1.0, p.accent.alpha(0.55))
+        .fill(p.accent.alpha(0.12))
+        .child(icon(if skill { &ic::POST_SKILL } else { &ic::TERMINAL }, 16.0).color(p.accent))
+        .child(text(name.to_owned()).key("name").font(UI_MED).color(ink).single_line())
+        .child(text(kind).key("kind").font(UI).color(p.faint).single_line());
+    let after = (!args.is_empty())
+        .then(|| text(args.to_owned()).key("args").font(crate::style::bubble_font(p.dark)).color(ink).wrap_anywhere());
+    col().key("command-face").gap(6.0).child(row().key("command-row").child(chip)).children(after)
+}
+
 pub(super) fn wrap_inline_quotes(
     words: El,
     quotes: Option<El>,

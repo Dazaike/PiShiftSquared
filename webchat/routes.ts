@@ -3,8 +3,9 @@
 import { resolveTranscript } from "../src/main/transcript";
 import { readAgents } from "./agents";
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
-import { readdir, readFile, stat } from "node:fs/promises";
+import { mkdir, readdir, readFile, stat } from "node:fs/promises";
 import { hostname, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
@@ -74,6 +75,10 @@ export class HttpError extends Error {
 }
 
 const run = promisify(execFile);
+
+/** Where a chat in no project runs; the app knows such a folder by this layout and a UUID name. */
+const SCRATCH_DIR = join(tmpdir(), "opencode", "scratch");
+const isScratch = (directory: string): boolean => folderKey(dirname(directory)) === folderKey(SCRATCH_DIR);
 
 /** A project as the app lists it. */
 type Project = Record<string, unknown> & { id: string };
@@ -235,7 +240,8 @@ export function createRoutes({ store, catalog, live, processes, shutdown, cwd, c
     const metas = store.projects();
     for (const directory of [cwd, ...loadRecentFolders()]) {
       const id = projectIdFor(directory);
-      if (seen.has(id)) continue;
+      // A chat in no project is not a project of its own.
+      if (seen.has(id) || isScratch(directory)) continue;
       seen.add(id);
       const stat = statSync(directory);
       const updated = Math.round(stat.mtimeMs);
@@ -304,7 +310,7 @@ export function createRoutes({ store, catalog, live, processes, shutdown, cwd, c
     return loadRecentFolders([
       ...used,
       ...(Array.isArray(persisted) ? persisted.filter((folder): folder is string => typeof folder === "string") : []),
-    ]).filter((folder) => !hidden.has(folderKey(folder)));
+    ]).filter((folder) => !hidden.has(folderKey(folder)) && !isScratch(folder));
   };
 
   const listSessions = (query: URLSearchParams): object => {
@@ -416,6 +422,12 @@ export function createRoutes({ store, catalog, live, processes, shutdown, cwd, c
       hostname: hostname(),
       capabilities: { persistentPty: false },
     })),
+    // A folder of its own for a chat in no project.
+    route("POST", "/api/experimental/location/scratch", async () => {
+      const directory = join(SCRATCH_DIR, randomUUID());
+      await mkdir(directory, { recursive: true });
+      return { directory };
+    }),
     route("GET", "/api/project", () => listProjects()),
     route("PATCH", "/api/project/:id", ({ params, body }) => {
       const id = params[0]!;

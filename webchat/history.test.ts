@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { parseHistory, parseTodos } from "./history";
-import { shellSteps, unifiedDiff } from "./tools";
+import { unifiedDiff } from "./tools";
 
 function entry(id: string, parentId: string | null, second: number, body: Record<string, unknown>): string {
   return JSON.stringify({ type: "message", id, parentId, timestamp: `2026-01-01T00:00:0${second}.000Z`, ...body });
@@ -119,6 +119,19 @@ test("an undone chat reads back whole, until something is sent after the undo", 
   expect([texts(sent), parseHistory(sent, "C:\\repo").revert]).toEqual([["first", "third"], undefined]);
 });
 
+test("a skill the user ran reads back as what was typed, and counts as a prompt", () => {
+  const skill = { type: "custom_message", customType: "skill-prompt", attribution: "user", display: true };
+  const lines = [
+    entry("a", null, 1, { message: { role: "user", content: "first" } }),
+    entry("b", "a", 2, { type: "custom", customType: "webchat.revert", data: { entry: "a", leaf: "a" } }),
+    // Sent after the undo, so the undo is over.
+    entry("c", "b", 3, { ...skill, content: "The whole skill", details: { name: "push", prompt: "/skill:push now" } }),
+  ];
+  const { messages, revert } = parseHistory(lines.join("\n"), "C:\\repo");
+  expect(messages.map((message) => message.type === "user" && message.text)).toEqual(["first", "/skill:push now"]);
+  expect(revert).toBeUndefined();
+});
+
 test("files a command changed follow it as their own cards", () => {
   const lines = [
     JSON.stringify({ type: "session", id: "s", cwd: "C:\\repo" }),
@@ -154,17 +167,5 @@ test("files a command changed follow it as their own cards", () => {
         { name: "write", state: { input: { path: "C:\\repo\\gone-b.txt", content: "" } } },
       ],
     },
-  ]);
-});
-
-test("a running chain lists its commands, the unreached ones split outside quotes", () => {
-  const script = "git add a && git commit -m 'x && y'; git push";
-  const steps = shellSteps({
-    trace: { script, units: [{ at: 0, bytes: 9, nodes: [{ k: "simple", lo: 0, hi: 9, state: "running" }] }] },
-  });
-  expect(steps).toEqual([
-    { text: "git add a", state: "running" },
-    { text: "git commit -m 'x && y'", state: "pending" },
-    { text: "git push", state: "pending" },
   ]);
 });

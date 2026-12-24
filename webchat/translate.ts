@@ -18,6 +18,7 @@ import {
   type OmpStreamEvent,
   type OmpToolResult,
   type SessionError,
+  type ShellView,
   type ToolContent,
 } from "./wire";
 
@@ -62,6 +63,9 @@ interface Call {
   args: Record<string, unknown>;
   intent?: string;
   state: "announced" | "called" | "done";
+  /** What it has produced so far, and its card as omp's terminal draws it. */
+  partial?: OmpToolResult;
+  view?: ShellView;
 }
 
 /** The jobs a `task` call left running, if it did. */
@@ -126,7 +130,10 @@ export class Translator {
         return;
       case "message_start": {
         const message = frame.message as OmpMessage;
-        if (message.role === "user" && !message.synthetic && message.attribution !== "agent") {
+        const typed = message.role === "user" && !message.synthetic && message.attribution !== "agent";
+        // A `/skill:` the user ran arrives as a message of its own kind.
+        const skill = message.role === "custom" && message.customType === "skill-prompt" && message.attribution === "user";
+        if (typed || skill) {
           // A queued message being taken up means an earlier interrupt is over.
           this.interruptRequested = false;
           this.startExecution();
@@ -160,12 +167,8 @@ export class Translator {
       case "tool_execution_update": {
         const call = this.calls.get(frame.toolCallId!);
         if (call?.state !== "called") return;
-        this.store.publish("session.tool.progress", {
-          sessionID: this.sessionID,
-          assistantMessageID: call.messageID,
-          id: call.id,
-          metadata: toolMetadata(call.ompName, call.args, frame.partialResult, true),
-        });
+        call.partial = frame.partialResult;
+        this.progress(call);
         return;
       }
       case "tool_execution_end":
@@ -194,6 +197,24 @@ export class Translator {
         } else this.compactionEnded(frame.result?.summary ?? "");
         return;
     }
+  }
+
+  /** A running command's card, from `omp-shell.ts`. False when the call isn't this chat's. */
+  shellView(id: string, view: ShellView): boolean {
+    const call = this.calls.get(id);
+    if (call?.state !== "called") return false;
+    call.view = view;
+    this.progress(call);
+    return true;
+  }
+
+  private progress(call: Call): void {
+    this.store.publish("session.tool.progress", {
+      sessionID: this.sessionID,
+      assistantMessageID: call.messageID,
+      id: call.id,
+      metadata: { ...toolMetadata(call.ompName, call.args, call.partial, true), ...(call.view && { view: call.view }) },
+    });
   }
 
   private model(message: OmpMessage | undefined): ModelRef {

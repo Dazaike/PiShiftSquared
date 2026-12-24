@@ -464,6 +464,8 @@ pub(crate) fn scratch_default(s: &App) -> bool {
 pub(crate) enum Scratch {
     New,
     Pick,
+    /// The X beside the draft's project.
+    Clear,
 }
 
 impl App {
@@ -485,6 +487,7 @@ impl App {
                     s.close_project_switcher(true);
                     s.set_draft_dir(dir);
                 }
+                Scratch::Clear => s.set_draft_dir(dir),
             }
         };
         if !self.live() {

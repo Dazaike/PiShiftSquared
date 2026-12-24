@@ -336,7 +336,7 @@ fn header_in_with_toggle(
             .min_w(0.0);
         if let Some(info) = info {
             let slash_beat = if proj.is_none() { 0 } else { 2 + usize::from(worktree.is_some()) };
-            let trigger = super::location::trigger(s, p, project, proj.as_deref(), worktree.as_deref(), fit.collapse(), launch);
+            let trigger = super::location::trigger(s, p, project, proj.as_deref(), worktree.as_deref(), dir, fit.collapse(), launch);
             location = location.child(trigger);
             if proj.is_some() {
                 location = location.child(crumb(separator(p, !trail.is_empty()).key("session-slash"), launch, slash_beat));

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -319,6 +319,34 @@ test("a finished subagent is drawn from its transcript by a new omp, without rev
     `/webchat-terminal 80 ${JSON.stringify({ agent: "Probe", transcript: join(root, "Probe.jsonl") })}`,
   ]);
   expect((await api("GET", `/api/session/${child}/message`)).status).toBe(200);
+});
+
+test("a skill that runs leaves the queue and reads as what was typed", async () => {
+  const id = await newSession();
+  await api("POST", `/api/session/${id}/prompt`, { id: "msg_skill", text: "/skill:push" });
+  await eventOf(id, "session.execution.succeeded");
+  expect((await eventOf(id, "session.inbox.delivered")).inboxID).toBe("msg_skill");
+  expect(await inboxOf(id)).toEqual([]);
+  const { data } = (await api<Page>("GET", `/api/session/${id}/message?order=asc`)).body;
+  expect(data[0]).toMatchObject({ type: "user", text: "/skill:push" });
+});
+
+test("a running command's card reaches the chat with its progress", async () => {
+  const id = await newSession();
+  await api("POST", `/api/session/${id}/prompt`, { text: "watch" });
+  await eventOf(id, "session.execution.succeeded");
+  expect((await eventOf(id, "session.tool.progress")).metadata).toMatchObject({ status: "running" });
+  const views = events.flatMap((event) =>
+    event.type === "session.tool.progress" && sessionOf(event) === id && event.data.metadata.view ? [event.data.metadata.view] : [],
+  );
+  expect(views[0]).toEqual({ rows: [{ depth: 0, text: "echo hi", active: true }], elapsedMs: 500 });
+});
+
+test("a chat in no project gets a folder of its own, laid out as the app knows it", async () => {
+  const { directory } = (await api<{ directory: string }>("POST", "/api/experimental/location/scratch", {})).body;
+  expect(directory.replaceAll("\\", "/")).toMatch(/\/opencode\/scratch\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+  expect(existsSync(directory)).toBe(true);
+  rmSync(directory, { recursive: true });
 });
 
 test("side questions are answered one at a time, outside the chat", async () => {

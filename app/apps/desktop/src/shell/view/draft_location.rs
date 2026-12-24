@@ -42,7 +42,8 @@ pub(in crate::shell::view) fn location(s: &App, p: &Pal, show_folder: bool) -> E
     let source = s.draft_branch_dir();
     let project = s.draft_project();
     let projectless = dir.is_empty() || path::is_scratch(dir);
-    let name = if projectless { t!("session.new.project.trigger.tooltip").to_owned() } else { project_or_dir(project, dir) };
+    // Nothing chosen yet asks for a project; a temporary folder says it is in none.
+    let name = if dir.is_empty() { t!("session.new.project.trigger.tooltip").to_owned() } else { project_or_dir(project, dir) };
     // Desktop's `TRIGGER`: 28 tall, 6 in and 8 from the end, 4 pt corners, muted words that
     // turn base under the pointer with the hover overlay. It opens the location dialog on its
     // projects (`view.tsx:127`).
@@ -65,13 +66,27 @@ pub(in crate::shell::view) fn location(s: &App, p: &Pal, show_folder: bool) -> E
         .min_w(0.0)
         .py(6.0)
         .center_y()
-        .children(projectless.then(|| {
+        // A remote server says which one the folder of no project is on.
+        .children((projectless && !server.is_sidecar()).then(|| {
             let label = crate::servers::runtime::label(server);
             row().key("projectless-server").h(28.0).px(6.0).gap(6.0).center_y().shrink().min_w(0.0)
-                .child(icon(if server.is_sidecar() { &ic::MONITOR } else { &ic::SERVER }, 16.0).color(p.icon_muted))
+                .child(icon(&ic::SERVER, 16.0).color(p.icon_muted))
                 .child(text(label).font(UI).color(p.muted).truncate_fade())
         }))
-        .child(button);
+        .child(button)
+        // Leaves the project: the draft starts in a temporary folder of its own.
+        .children((!projectless).then(|| {
+            trigger(p, "project-clear", t!("navigation.section.noProject"))
+                .px(4.0)
+                .help(t!("navigation.section.noProject"))
+                .hover(p.hover)
+                .press(p.pressed)
+                .on_press(|s: &mut App, tx: &mut Tx| {
+                    tx.instant();
+                    s.start_scratch(crate::start_location::Scratch::Clear, tx);
+                })
+                .child(icon(&ic::XMARK_SMALL, 16.0).color(p.icon_muted))
+        }));
     row()
         .key("location")
         .w_full()
