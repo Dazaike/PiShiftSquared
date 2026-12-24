@@ -22,9 +22,10 @@ if ($Dev) {
   $appArgs += '--plugin-hot'
 }
 
+# Reads the listener table: connecting to a closed port takes Windows 2 seconds to fail.
 function Test-Bridge {
-  $client = [Net.Sockets.TcpClient]::new()
-  try { $client.Connect('127.0.0.1', $port); $true } catch { $false } finally { $client.Dispose() }
+  [bool]([Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() |
+    Where-Object Port -eq $port)
 }
 
 function Stop-With($message) {
@@ -40,9 +41,9 @@ if (-not (Test-Bridge)) {
   if (-not $bun) { Stop-With 'Bun was not found, so the bridge to omp could not start.' }
   $bridge = Start-Process $bun -ArgumentList 'run', 'webchat/server.ts', '--no-open' -WorkingDirectory $repo `
     -WindowStyle Hidden -RedirectStandardError $log -PassThru
-  for ($i = 0; $i -lt 100 -and -not (Test-Bridge); $i++) {
+  for ($i = 0; $i -lt 400 -and -not (Test-Bridge); $i++) {
     if ($bridge.HasExited) { break }
-    Start-Sleep -Milliseconds 200
+    Start-Sleep -Milliseconds 50
   }
   if (-not (Test-Bridge)) { Stop-With "The bridge to omp did not start. See $log" }
 }
