@@ -1,5 +1,25 @@
 # Changelog
 
+## [v2.0.0] - 2026-12-24
+
+You kept watching things sit there doing nothing. Now you can see what they are doing.
+
+### Added
+- A running command is drawn the way omp's terminal draws it: `&&` chains, loops with their count and variable, how long each step took, the latest output and the time so far. It replaces the plain list of chain steps. (`d0dcef5`)
+- The Terminal tab works in subagent chats. A running subagent updates live. A finished one is read from its transcript and left asleep. (`6e5de0d`)
+- A message to a subagent gets its own card, "Talked to" and the name, instead of posing as a file you edited. (`3e805cc`)
+- A slash command you send is boxed by name, so it stops looking like a typo. (`d0dcef5`)
+- An X beside a new chat's project starts it in a temporary folder, in no project. (`d0dcef5`)
+- Click the folder name in a chat's header to open the folder. The badge beside it still opens the details card. (`d0dcef5`)
+- Right-click empty space in the sidebar list to reopen a closed chat. (`d0dcef5`)
+
+### Changed
+- Starting up no longer waits about 2 seconds for Windows to work out that nothing is listening yet. (`42701b0`)
+- The subagent list says `high`, not `high (auto)`. (`ea5efaf`)
+
+### Fixed
+- A `/skill:` command no longer sits at Pending while omp is already running it. Reopened chats show what you typed instead of the whole skill file, and you can undo it. (`d0dcef5`)
+
 ## [v0.1.2] - 2026-12-23
 
 ### Fixed
