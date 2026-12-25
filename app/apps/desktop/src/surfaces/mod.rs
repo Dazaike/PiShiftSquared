@@ -9,6 +9,7 @@ pub mod mcp_apps;
 pub mod office;
 pub mod review;
 pub(crate) mod dashboard;
+pub(crate) mod memory;
 pub(crate) mod recents;
 pub(crate) mod split;
 pub(crate) mod tab_actions;

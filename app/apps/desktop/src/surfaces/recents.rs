@@ -70,6 +70,8 @@ impl Feature<App> for RecentsFeature {
 
     fn register(&self, builder: &mut KernelBuilder<App>) {
         builder.register_slot(&RECENTS);
+        // The memory browser, the other dialog of this kind; `kernel.rs` is at its line cap.
+        builder.register_slot(&crate::surfaces::memory::MEMORY);
     }
 }
 

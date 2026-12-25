@@ -477,7 +477,10 @@ fn actions(p: &Pal, home: bool) -> Vec<El> {
     let all = action_row(p, "all-chats", &ic::BUBBLE_5, "All chats", Vec::new(), false)
         .help("Chats from every folder")
         .on_press(|s: &mut App, tx: &mut Tx| recents::toggle(s, recents::View::All, tx));
-    vec![new, home, search, chats, folders, all]
+    let memory = action_row(p, "memory", &ic::BRAIN, "Memory", Vec::new(), false)
+        .help("What omp remembers")
+        .on_press(|s: &mut App, tx: &mut Tx| crate::surfaces::memory::toggle(s, tx));
+    vec![new, home, search, chats, folders, all, memory]
 }
 
 /// The sidebar's list: shares `App::nav_surface` with `App::nav_order` so rendered order and
