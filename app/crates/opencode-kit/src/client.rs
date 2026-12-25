@@ -105,7 +105,7 @@ pub const MEDIA_CAPABILITY: &str = "experimental-media-uri";
 pub use crate::prompt::{AgentInput, FileInput, Inline, Mention, PathAttachment, Prompt, SkillInput};
 
 /// `encodeURIComponent`, for a query value.
-pub(crate) fn encode_component(s: &str) -> String {
+pub fn encode_component(s: &str) -> String {
     s.bytes()
         .map(|b| match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')' => (b as char).to_string(),
