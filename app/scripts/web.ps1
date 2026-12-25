@@ -45,12 +45,16 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 if ($Playground -and -not $PSBoundParameters.ContainsKey('Port')) { $Port = 8791 }
+# A relative -Out is the caller's, whatever folder the build runs in.
+if ($Out) { $Out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out) }
 if (-not $Out) { $Out = Join-Path $root ($(if ($Playground) { 'target/web-playground' } else { 'target/web' })) }
 $fastRelease = [bool]$FastRelease -or $env:OPENCODE_WEB_FAST -eq '1'
 $splitEnabled = -not $Dev
 $buildProfile = if ($Dev) { 'debug' } else { 'release' }
 
 if (-not $NoBuild) {
+  # From the workspace, so rust-toolchain.toml picks the cargo whatever folder the script was called from.
+  Push-Location $root
   # A wrapper script runs through pwsh; anything else is cargo itself.
   $runCargo = if (-not $Cargo) { 'cargo' } elseif ($Cargo -like '*.ps1') { 'pwsh' } else { $Cargo }
   $wrap = if ($Cargo -like '*.ps1') { @('-NoProfile', '-File', $Cargo) } else { @() }
@@ -1174,6 +1178,7 @@ console.log(`web brotli: ${count} files, ${raw} -> ${packed} bytes`);
   Move-Item $next $Out
   $size = (Get-Item (Join-Path $Out 'app_bg.wasm')).Length
   Write-Host ("Built {0}: app_bg.wasm {1:N0} bytes. Folder: {2}" -f $buildProfile, $size, $Out)
+  Pop-Location
 }
 
 if (-not $NoServe) {
