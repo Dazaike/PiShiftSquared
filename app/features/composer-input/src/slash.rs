@@ -428,6 +428,15 @@ pub trait SlashHost {
     fn refresh_slash_suggestions(&mut self, tx: &mut Tx) {
         let _ = tx;
     }
+    /// Whether the command `id` is pinned to the session header.
+    fn command_pinned(&self, id: &str) -> bool {
+        let _ = id;
+        false
+    }
+    /// Pins the command `id` to the session header, or unpins it.
+    fn toggle_command_pin(&mut self, id: &str, tx: &mut Tx) {
+        let _ = (id, tx);
+    }
 }
 
 

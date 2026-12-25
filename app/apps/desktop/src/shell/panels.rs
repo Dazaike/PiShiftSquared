@@ -111,6 +111,14 @@ impl PanelsHost for App {
         fn handle_panel_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool = on_key;
     );
 
+    fn launcher_pinned(&self, plugin: &str, id: &str) -> bool {
+        crate::shell::header_pins::is_pinned(self, plugin, id)
+    }
+
+    fn toggle_launcher_pin(&mut self, plugin: &str, id: &str, tx: &mut Tx) {
+        crate::shell::header_pins::toggle(self, plugin, id, tx);
+    }
+
     fn panel_focused(&mut self, plugin: &str, session: &str, tab: &str, restored: bool) {
         focus::on_panel_focused(self, plugin, session, tab, restored);
     }

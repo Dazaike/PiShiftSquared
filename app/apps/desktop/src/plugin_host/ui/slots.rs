@@ -190,20 +190,21 @@ fn render_ordered_pairs(
     props_hash: u64,
     build_props: impl Fn() -> Data,
     wrap: impl Fn(usize, &str, El) -> El,
-) -> Vec<(i64, El)> {
+) -> Vec<(i64, String, El)> {
     let mut all = found
         .into_iter()
         .enumerate()
         .filter_map(|(seq, (i, order, id, f))| {
             let key = surface_key(&id);
             let built = render_opt_lazy(app, p, i, &key, &f?, props_hash, &build_props)?;
-            Some((order, seq, wrap(i, &id, built)))
+            let built = wrap(i, &id, built);
+            Some((order, seq, id.into_owned(), built))
         })
         .collect::<Vec<_>>();
     if all.len() > 1 {
-        all.sort_unstable_by_key(|(order, seq, _)| (*order, *seq));
+        all.sort_unstable_by_key(|(order, seq, ..)| (*order, *seq));
     }
-    all.into_iter().map(|(order, _, built)| (order, built)).collect()
+    all.into_iter().map(|(order, _, id, built)| (order, id, built)).collect()
 }
 
 pub(super) fn render_ordered(
@@ -215,7 +216,7 @@ pub(super) fn render_ordered(
     build_props: impl Fn() -> Data,
 ) -> Vec<El> {
     let pairs = render_ordered_pairs(app, p, found, surface_key, props_hash, build_props, |_, _, built| built);
-    pairs.into_iter().map(|(_, built)| built).collect()
+    pairs.into_iter().map(|(.., built)| built).collect()
 }
 
 /// Renders slot `at` with the active `(server, directory)` context as its props.
@@ -267,7 +268,8 @@ pub(super) fn active_context(app: &App) -> (&str, Option<Cow<'_, str>>) {
 
 /// What plugins put in session shell slot `name` (e.g. `session.header`): `active` for the
 /// routed session, `compact` in a narrow header. Returns each rendered slot paired with its
-/// declared `order` so native host triggers can interleave cleanly around third-party slots.
+/// declared `order` and slot id so native host triggers can interleave cleanly around third-party
+/// slots.
 pub fn slot_with_orders(
     app: &App,
     p: &Pal,
@@ -275,7 +277,7 @@ pub fn slot_with_orders(
     session: &str,
     active: bool,
     compact: bool,
-) -> Vec<(i64, El)> {
+) -> Vec<(i64, String, El)> {
     let Some(found) = some_slots(app, name) else { return Vec::new() };
     let active_server = crate::servers::runtime::active(app);
     let on_active = !app.live()
@@ -411,5 +413,5 @@ pub(in crate::plugin_host) fn window_overlay_slots_impl(app: &App, p: &Pal, dims
             .child(built)
     };
     let pairs = render_ordered_pairs(app, p, found, |id| format!("slot:window.overlay:{id}"), ph, props, layer);
-    pairs.into_iter().map(|(_, built)| built).collect()
+    pairs.into_iter().map(|(.., built)| built).collect()
 }

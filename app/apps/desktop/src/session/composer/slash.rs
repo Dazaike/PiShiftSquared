@@ -124,6 +124,14 @@ impl SlashHost for App {
         &self.kernel.slots.get(&crate::add_menu::ADD_MENU).slash
     }
 
+    fn command_pinned(&self, id: &str) -> bool {
+        crate::shell::header_pins::is_command_pinned(self, id)
+    }
+
+    fn toggle_command_pin(&mut self, id: &str, tx: &mut Tx) {
+        crate::shell::header_pins::toggle_command(self, id, tx);
+    }
+
     fn slash_mut(&mut self) -> &mut Slash {
         &mut self.kernel.slots.get_mut(&crate::add_menu::ADD_MENU).slash
     }

@@ -89,12 +89,17 @@ impl PinDrag {
     /// How far row `uid` sits from its place: the lifted row where the pointer has it, and a row
     /// between its place and the slot it's over one row toward its place.
     pub fn offset(&self, uid: &str) -> f32 {
+        self.offset_gapped(uid, GAP)
+    }
+
+    /// [`Self::offset`] for items `gap` apart.
+    pub fn offset_gapped(&self, uid: &str, gap: f32) -> f32 {
         let Self::Lifted { uid: lifted, uids, slots, from, to, dy } = self else { return 0.0 };
         if uid == lifted {
             return *dy;
         }
         let Some(i) = uids.iter().position(|u| u == uid) else { return 0.0 };
-        let step = slots[*from][1] + GAP;
+        let step = slots[*from][1] + gap;
         if *from < i && i <= *to {
             -step
         } else if *to <= i && i < *from {

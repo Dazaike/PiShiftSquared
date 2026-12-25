@@ -396,6 +396,7 @@ fn register_core_systems(b: &mut KernelBuilder<App>) {
 
     b.register_slot(&crate::tab_hints::TAB_HINTS);
     b.register_slot(&crate::tabs::pins::PINS);
+    crate::shell::header_pins::register(b);
     b.register_slot(&crate::session_viewed::VIEWING);
     b.register_slot(&crate::view::sidebar::rows::SIDEBAR_TOP_ANCHORS);
     b.register_slot(&crate::view::home::tip::PROVIDER_TIP);

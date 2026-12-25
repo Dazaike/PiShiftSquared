@@ -569,6 +569,8 @@ pub struct ComposerPopupRowRef<'a> {
     pub lead: Option<El>,
     pub description: Cow<'a, str>,
     pub trail: ComposerRowTrailRef<'a>,
+    /// A control after the trail, with its own press.
+    pub accessory: Option<El>,
 }
 
 type ComposerPopupCb<H> = Rc<dyn Fn(&mut H, &str, &mut Tx)>;
@@ -641,7 +643,7 @@ fn composer_popup_row<H: 'static>(
         // Rows reorder as search results arrive; they land in place rather than sliding.
         .instant_changes()
         .w_full().h(row_h).px(8.0).gap(8.0).center_y().radius(LIST.row_radius).fill(fill).clip_soft(0.0)
-        .child(words).children(trail)
+        .child(words).children(trail).children(r.accessory)
         // Pointer move highlights immediately (`onPointerMove`); not `on_hover` which animates fill.
         .on_pointer_move_local(move |s: &mut H, _, tx: &mut Tx| hover(s, &id_hover, tx))
         // Picks on release over the row it went down on (`editor.tsx:1388`, `onClick`); VoiceOver too.

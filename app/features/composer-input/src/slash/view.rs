@@ -4,11 +4,12 @@
 
 use std::borrow::Cow;
 
+use opencode_ui::pin_icons::{PIN, PINNED};
 use opencode_ui::popover::{
     ComposerPopupRowRef, ComposerPopupSpec, ComposerPopupStyle, ComposerRowTrailRef,
     composer_popup_with,
 };
-use rune::{Cx, El, Tx};
+use rune::{Cx, El, Tx, icon, row};
 use session_view::palette::Pal;
 
 use super::{Item, SlashHost, resolve_matches};
@@ -29,6 +30,25 @@ fn item_at<'a>(list: &'a [Item], indices: Option<&[usize]>, idx: usize) -> &'a I
         Some(ids) => &list[ids[idx]],
         None => &list[idx],
     }
+}
+
+/// A command row's pin to the session header: on the highlighted row, and always once pinned.
+fn pin_button<H: SlashHost + 'static>(p: &Pal, id: String, pinned: bool) -> El {
+    let label = if pinned { opencode_i18n::t!("sidebar.recent.unpin") } else { opencode_i18n::t!("sidebar.recent.pin") };
+    row()
+        .key("pin")
+        .role("button")
+        .label(label)
+        .help(label)
+        .size(22.0, 22.0)
+        .center()
+        .radius(6.0)
+        .hover(p.hover)
+        .press(p.pressed)
+        // The composer keeps the keyboard, so the menu stays open.
+        .preserve_focus_on_press(true)
+        .on_press(move |s: &mut H, tx: &mut Tx| s.toggle_command_pin(&id, tx))
+        .child(icon(if pinned { &PINNED } else { &PIN }, 14.0).color(if pinned { p.icon } else { p.icon_muted }))
 }
 
 /// The `/` popover over the composer: each command's `/name`, its description, and its keys
@@ -92,6 +112,10 @@ pub fn commands_view<H: SlashHost + SuggestionsHost + 'static>(
                 lead: None,
                 description: Cow::Borrowed(&item.description),
                 trail: ComposerRowTrailRef::Keycaps(&item.keycaps),
+                accessory: {
+                    let pinned = s.command_pinned(&item.id);
+                    (pinned || active == Some(item.id.as_str())).then(|| pin_button::<H>(p, item.id.clone(), pinned))
+                },
             }
         },
         |s: &mut H, id: &str, tx: &mut Tx| on_pointed(s, id, tx),

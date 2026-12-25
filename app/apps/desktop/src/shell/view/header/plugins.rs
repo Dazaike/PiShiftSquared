@@ -20,6 +20,7 @@ use rune::{El, Tx, icon, row};
 use crate::App;
 use crate::palette::Pal;
 use crate::plugin_host::{Life, Tier, commands, sources};
+use crate::shell::header_pins;
 
 use super::scoped;
 use context::context_button;
@@ -182,6 +183,7 @@ pub(crate) fn version(s: &App) -> u64 {
     );
     let mut h = std::hash::DefaultHasher::new();
     (
+        header_pins::stamp(s),
         context_on,
         details_on,
         plugins.overlay.popover_open("context", "usage"),
@@ -197,9 +199,9 @@ pub(crate) fn version(s: &App) -> u64 {
     h.finish()
 }
 
-/// Builds all `session.header` action triggers for `info`, interleaving native `context` (order
-/// 10) and `details` (order 20) triggers with any third-party or overridden `session.header`
-/// plugin slots in exact declared `order`.
+/// Builds all `session.header` action triggers for `info`: native `context` (order 10) and
+/// `details` (order 20) triggers interleaved with third-party or overridden `session.header`
+/// plugin slots in declared `order`, then the pinned launchers, all as the user has arranged them.
 pub(super) fn header_actions(
     s: &App,
     p: &Pal,
@@ -219,12 +221,14 @@ pub(super) fn header_actions(
     let plugin_els =
         crate::plugin_host::slot_with_orders(s, p, "session.header", &info.id, true, compact);
     // Stable sort: with no plugin slots this keeps `context` (10) before `details` (20).
-    let mut ordered: Vec<(i64, El)> = Vec::with_capacity(plugin_els.len() + 2);
-    ordered.extend(ctx_el.map(|el| (CONTEXT_ORDER, el)));
-    ordered.extend(det_el.map(|el| (DETAILS_ORDER, el)));
-    ordered.extend(plugin_els);
-    ordered.sort_by_key(|(order, _)| *order);
-    ordered.into_iter().map(|(_, el)| el).collect()
+    let mut ordered: Vec<(i64, String, El)> = Vec::with_capacity(plugin_els.len() + 2);
+    ordered.extend(ctx_el.map(|el| (CONTEXT_ORDER, "context".to_owned(), el)));
+    ordered.extend(det_el.map(|el| (DETAILS_ORDER, header_pins::DETAILS.to_owned(), el)));
+    ordered.extend(plugin_els.into_iter().map(|(order, id, el)| (order, format!("slot:{id}"), el)));
+    ordered.sort_by_key(|(order, ..)| *order);
+    let mut actions: Vec<(String, El)> = ordered.into_iter().map(|(_, id, el)| (id, el)).collect();
+    actions.extend(header_pins::pin_buttons(s, p));
+    header_pins::arrange(s, actions)
 }
 
 #[inline]

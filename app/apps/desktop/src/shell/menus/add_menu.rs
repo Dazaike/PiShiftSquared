@@ -390,25 +390,8 @@ impl App {
                 return;
             }
             Route::Session { id, .. } => {
-                if self.busy(&id) {
-                    let queue = alternate != (self.settings.follow_up == crate::settings::FollowUp::Queue);
-                    prompt.delivery = Some(if queue { Delivery::Queue } else { Delivery::Steer });
-                }
-                let switched = (prompt.delivery != Some(Delivery::Queue)).then(|| prompt.model.clone()).flatten();
-                let staged = self.session(&id).is_some_and(opencode_kit::model::SessionInfo::has_revert);
-                let w = if staged {
-                    Write::SendFromRevert { session: id.clone(), prompt }
-                } else {
-                    Write::Send { session: id.clone(), prompt }
-                };
-                if !self.write(w) {
+                if !self.post_command(id, prompt, alternate) {
                     return;
-                }
-                if let Some(model) = switched {
-                    self.composer_ext.pickers.note_switched(&id, model);
-                }
-                if staged {
-                    self.commit_staged_revert(&id);
                 }
             }
             Route::Draft(_) if self.live() => {
@@ -422,13 +405,7 @@ impl App {
                 return;
             }
         }
-        if session_view::TimelineHost::smooth_timeline(self) {
-            tx.animated();
-            tx.motion(opencode_ui::roll::SLIDE);
-            tx.follow_edge();
-        } else {
-            tx.instant();
-        }
+        self.send_motion(tx);
         let sub_sid = self.active_session_id().map(str::to_owned);
         let sub_dir = self.composer_directory();
         let sub_mode = if alternate { "alternate" } else { "default" };
@@ -442,6 +419,69 @@ impl App {
         } else {
             let server = crate::servers::runtime::active(self).clone();
             self.push_pending_exec(req_id, PendingExec { server, target, draft, files, shell: false });
+        }
+    }
+
+    /// Runs the command `name` with no arguments in the open session, as a header pin does: what
+    /// is typed and attached stays in the composer, for this send and if the server refuses it.
+    pub(crate) fn run_pinned_command(&mut self, name: &str, tx: &mut Tx) {
+        let Route::Session { id, .. } = (*self.route).clone() else { return };
+        if matches!(*self.source, Source::Fixture) {
+            crate::status_toast::say(self, t!("rune.composer.commandsNeedServer"), t!("rune.composer.needServer.description"));
+            return;
+        }
+        let (agent, model) = crate::pickers::PickerHost::picked_choice(self);
+        let req_id = opencode_kit::client::message_id();
+        let prompt = Prompt { id: Some(req_id.clone()), command: Some(name.to_owned()), agent, model, ..Default::default() };
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::surfaces::browser::rpc::person_came(self, &id);
+        if !self.post_command(id.clone(), prompt, false) {
+            return;
+        }
+        self.send_motion(tx);
+        let directory = self.composer_directory();
+        crate::plugin_host::composer_submitted(self, Some(id), directory, "default");
+        if self.fixture_run.stage.is_none() {
+            // No target: a refusal toasts the server's error and restores nothing.
+            let server = crate::servers::runtime::active(self).clone();
+            let draft = crate::prompt_history::Entry::of(&self.composer);
+            self.push_pending_exec(req_id, PendingExec { server, target: String::new(), draft, files: Vec::new(), shell: false });
+        }
+    }
+
+    /// Sends a command prompt to the live session `id`, steered or queued while it works.
+    /// Returns whether the write went out.
+    fn post_command(&mut self, id: String, mut prompt: Prompt, alternate: bool) -> bool {
+        if self.busy(&id) {
+            let queue = alternate != (self.settings.follow_up == crate::settings::FollowUp::Queue);
+            prompt.delivery = Some(if queue { Delivery::Queue } else { Delivery::Steer });
+        }
+        let switched = (prompt.delivery != Some(Delivery::Queue)).then(|| prompt.model.clone()).flatten();
+        let staged = self.session(&id).is_some_and(opencode_kit::model::SessionInfo::has_revert);
+        let w = if staged {
+            Write::SendFromRevert { session: id.clone(), prompt }
+        } else {
+            Write::Send { session: id.clone(), prompt }
+        };
+        if !self.write(w) {
+            return false;
+        }
+        if let Some(model) = switched {
+            self.composer_ext.pickers.note_switched(&id, model);
+        }
+        if staged {
+            self.commit_staged_revert(&id);
+        }
+        true
+    }
+
+    fn send_motion(&self, tx: &mut Tx) {
+        if session_view::TimelineHost::smooth_timeline(self) {
+            tx.animated();
+            tx.motion(opencode_ui::roll::SLIDE);
+            tx.follow_edge();
+        } else {
+            tx.instant();
         }
     }
 
@@ -469,13 +509,7 @@ impl App {
         let target = id.clone();
         let w = Write::Shell { session: id, id: Some(req_id.clone()), command };
         if self.write(w) {
-            if session_view::TimelineHost::smooth_timeline(self) {
-                tx.animated();
-                tx.motion(opencode_ui::roll::SLIDE);
-                tx.follow_edge();
-            } else {
-                tx.instant();
-            }
+            self.send_motion(tx);
             if self.fixture_run.stage.is_none() {
                 let server = crate::servers::runtime::active(self).clone();
                 self.push_pending_exec(req_id, PendingExec { server, target, draft, files: Vec::new(), shell: true });

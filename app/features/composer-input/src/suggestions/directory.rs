@@ -51,6 +51,7 @@ pub fn view<H: SuggestionsHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> Option<
                 lead: Some(icon(file_icons::folder(path, false), 16.0).color(p.text)),
                 description: Cow::Borrowed(""),
                 trail: ComposerRowTrailRef::None,
+                accessory: None,
             }
         },
         |s: &mut H, id: &str, tx: &mut Tx| suggest_pointed(s, id, tx),

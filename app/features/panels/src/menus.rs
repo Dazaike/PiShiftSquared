@@ -5,6 +5,7 @@ use std::hash::{Hash, Hasher};
 
 use opencode_ui::keymap::{self, Bind};
 use opencode_ui::palette::Pal;
+use opencode_ui::pin_icons::{PIN, PINNED};
 use opencode_ui::popover::{self, MENU, Opt};
 use opencode_ui::style::UI;
 use opencode_ui::virtual_key::with_stack_key_parts;
@@ -250,6 +251,7 @@ pub(crate) fn new_tab_view_in_pane<H: PanelsHost + 'static>(
         }
         let id = desc.id;
         let card = launcher_card_shell(host, p, plugin, desc, retain_pose)
+            .child(pin_button::<H>(p, plugin, id, host.launcher_pinned(plugin, id)))
             .on_press(move |s: &mut H, tx: &mut Tx| on_launch_card_press(s, launch, id, pane, tx))
             .on_hover_change(move |s: &mut H, inside, tx: &mut Tx| on_launch_hover(s, launch, id, inside, tx));
         list = list.child(card);
@@ -394,6 +396,7 @@ fn launcher_layer_id(
             desc.icon.name(),
             desc.icon.as_dynamic().map(rune::OwnedIcon::id),
             desc.keycaps(host),
+            host.launcher_pinned(plugin, desc.id),
         )
             .hash(&mut h);
     }
@@ -441,6 +444,7 @@ fn launcher_card_shell(
         .border(0.5, p.border)
         .border_layout()
         .hover(p.layer2)
+        .hover_group()
         .child(left);
     // Its shortcut as Desktop's neutral `Keybind` chips.
     let caps = desc.keycaps(host);
@@ -448,6 +452,24 @@ fn launcher_card_shell(
         card = card.child(keymap::chips(p, caps));
     }
     card
+}
+
+/// A launcher row's pin to the session header: shown on the row's hover, and always once pinned.
+fn pin_button<H: PanelsHost + 'static>(p: &Pal, plugin: &'static str, id: &'static str, pinned: bool) -> El {
+    let label = if pinned { opencode_i18n::t!("sidebar.recent.unpin") } else { opencode_i18n::t!("sidebar.recent.pin") };
+    let button = row()
+        .key("pin")
+        .role("button")
+        .label(label)
+        .help(label)
+        .size(24.0, 24.0)
+        .center()
+        .radius(6.0)
+        .hover(p.hover)
+        .press(p.pressed)
+        .on_press(move |s: &mut H, tx: &mut Tx| s.toggle_launcher_pin(plugin, id, tx))
+        .child(icon(if pinned { &PINNED } else { &PIN }, 14.0).color(if pinned { p.icon } else { p.icon_muted }));
+    if pinned { button } else { button.group_opacity(0.0, 1.0) }
 }
 
 /// The side panel's tab and `+` menus, drawn on every platform with the one popover every menu

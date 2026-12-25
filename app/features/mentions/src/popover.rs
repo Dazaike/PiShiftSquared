@@ -82,6 +82,7 @@ pub fn view<H: MentionsHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> Option<El>
                 lead: Some(row_icon(p, ink, info, item, &attached_map)),
                 description: Cow::Borrowed(&item.description),
                 trail: ComposerRowTrailRef::None,
+                accessory: None,
             }
         },
         |s: &mut H, key: &str, tx: &mut Tx| s.suggest_pointed(key, tx),

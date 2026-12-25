@@ -6,11 +6,11 @@ use std::collections::HashSet;
 use rune::Tx;
 
 use crate::host::PanelsHost;
-use crate::state::{CloseTabGuardEvent, Visibility, WidthHoldEvent, all_panels, resolve_side_region};
+use crate::state::{CloseTabGuardEvent, Visibility, WidthHoldEvent, all_panels, panes_shown, resolve_side_region};
 use crate::tabs::{open_session_tab, place_session_tabs, preview_session_tab, session_tab_pane, split_panel_key};
 use crate::SessionPane;
 
-use super::{focus_panel_tab, prune_chosen_new_tab, set_side_open, view_session, with_session_mut};
+use super::{animate_if_panes_moved, focus_panel_tab, prune_chosen_new_tab, set_side_open, view_session, with_session_mut};
 
 enum PlaceMode {
     Open { target: Option<SessionPane>, preview: bool, first: bool },
@@ -135,7 +135,12 @@ pub fn open_side_tab_for_session(
     preview: bool,
     first: bool,
 ) {
+    let was = panes_shown(host);
     activate_placed_tab(host, session_id, key, PlaceMode::Open { target: target_pane, preview, first });
+    // A plugin's open lands from a poll, which Rune would otherwise commit at once.
+    if panes_shown(host) != was {
+        crate::state::flight::note_moved(host);
+    }
 }
 
 /// Desktop's `layout.open(key, session, { tab: "select" })`: adds `key` at the strip's end
@@ -156,6 +161,8 @@ pub fn open_side_tab(
 ) {
     if !host.side_tab_on_active_server(key) { return; }
     let Some(sid) = host.active_session_id().map(str::to_owned) else { return };
+    let was = panes_shown(host);
     open_side_tab_for_session(host, &sid, key, target_pane, preview, first);
+    animate_if_panes_moved(host, was, tx);
     host.on_side_visibility_changed(tx);
 }

@@ -148,6 +148,17 @@ pub trait PanelsHost: opencode_kernel::AppEnv {
         crate::icon_by_name(name).into()
     }
 
+    /// Whether launcher `id` of `plugin` is pinned to the session header.
+    fn launcher_pinned(&self, plugin: &str, id: &str) -> bool {
+        let _ = (plugin, id);
+        false
+    }
+
+    /// Pins launcher `id` of `plugin` to the session header, or unpins it.
+    fn toggle_launcher_pin(&mut self, plugin: &str, id: &str, tx: &mut Tx) {
+        let _ = (plugin, id, tx);
+    }
+
     /// Monotonic version of plugin-contributed panel surfaces for region memoization.
     fn plugin_surfaces_version(&self) -> u64 {
         0

@@ -23,6 +23,7 @@ pub mod metrics_cache;
 pub mod model_paint;
 pub mod odometer;
 pub mod one_line;
+pub mod pin_icons;
 pub mod palette;
 pub mod panel_chrome;
 pub mod popover;

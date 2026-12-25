@@ -234,6 +234,8 @@ pub(crate) fn hydrate_or_defer_launch(
     // Keep snoozed tabs eager: tiny JSON load that prevents early snooze overwrites and preserves
     // first-poll expired-tab restoration.
     crate::tabs::snooze::restore(s);
+    // The header's order and pins: one tiny row, shown on Frame 0.
+    crate::shell::header_pins::restore(s);
 
     // Model preferences: `model.presets` is never read on Frame 0; `model` (`prefs`) is only
     // needed on Frame 0 when the composer falls back to `prefs.recent` / `prefs.variant` or
