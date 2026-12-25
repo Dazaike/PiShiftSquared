@@ -1,11 +1,13 @@
 /** The bridge between OpenCode's web UI and omp. This is what an Electron main process imports. */
 
-import { resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { resolveOmpPath } from "../src/main/omp-locate";
 import { Catalog } from "./catalog";
+import type { Firewall } from "./firewall";
 import { startHttp } from "./http";
 import { Live } from "./live";
 import { Processes } from "./processes";
+import { Remote, type LanAddress } from "./remote";
 import { createRoutes } from "./routes";
 import { DEFAULT_STATE_FILE, Store } from "./store";
 
@@ -19,6 +21,9 @@ export interface BridgeOptions {
   stateFile?: string;
   /** Called once `/api/shutdown` has stopped everything and closed the server. */
   onShutdown?: () => void;
+  /** What phone access reads and changes of the system; by default Windows'. */
+  firewall?: Firewall;
+  lan?: () => Promise<LanAddress | undefined>;
 }
 
 export interface Bridge {
@@ -30,11 +35,18 @@ export interface Bridge {
 
 export async function startBridge(options: BridgeOptions): Promise<Bridge> {
   const command = options.ompCommand ?? [resolveOmpPath()];
-  const store = new Store(options.stateFile ?? DEFAULT_STATE_FILE);
+  const stateFile = options.stateFile ?? DEFAULT_STATE_FILE;
+  const store = new Store(stateFile);
   const token = options.token ?? store.token;
   const processes = new Processes(command, store);
   const catalog = new Catalog(command, processes);
   const live = new Live({ store, catalog, processes, command });
+  const remote = new Remote({
+    stateFile: join(dirname(stateFile), "remote.json"),
+    web: options.ui !== undefined,
+    firewall: options.firewall,
+    lan: options.lan,
+  });
   let base = "";
   /** Stop everything the omps started, then the bridge itself. */
   const shutdown = async (): Promise<void> => {
@@ -44,8 +56,9 @@ export async function startBridge(options: BridgeOptions): Promise<Bridge> {
     // After the answer has gone out.
     setImmediate(() => void close().then(options.onShutdown));
   };
-  const routes = createRoutes({ store, catalog, live, processes, shutdown, cwd: resolve(options.cwd), command, urls: () => [base] });
-  const http = await startHttp({ port: options.port, token, ui: options.ui, store, routes });
+  const urls = (): string[] => [base, remote.url()].filter((url) => url !== undefined);
+  const routes = createRoutes({ store, catalog, live, processes, shutdown, cwd: resolve(options.cwd), command, urls, remote });
+  const http = await startHttp({ port: options.port, token, ui: options.ui, store, routes, remote });
   base = `http://127.0.0.1:${http.port}`;
 
   return {

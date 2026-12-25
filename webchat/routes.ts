@@ -17,6 +17,7 @@ import { ascendingId, projectIdFor, sessionIdFor, uuidV7 } from "./ids";
 import type { Live } from "./live";
 import type { PromptInput } from "./pending";
 import type { Processes } from "./processes";
+import type { Remote } from "./remote";
 import { mcpServers, plugins, setMcpEnabled, skills } from "./extensions";
 import { changedFiles, homeStats } from "./home";
 import { iconKey, Icons, parseModels, pishiftModels, pishiftSettings, resolveEntries } from "./picker";
@@ -41,6 +42,7 @@ export interface RouteDeps {
   command: string[];
   /** Base URLs the server answers on. */
   urls: () => string[];
+  remote: Remote;
 }
 
 export interface ApiRequest {
@@ -194,7 +196,7 @@ async function listFiles(directory: string): Promise<string[]> {
   }
 }
 
-export function createRoutes({ store, catalog, live, processes, shutdown, cwd, command, urls }: RouteDeps): Route[] {
+export function createRoutes({ store, catalog, live, processes, shutdown, cwd, command, urls, remote }: RouteDeps): Route[] {
   const directoryOf = (query: URLSearchParams): string => query.get("location[directory]") || cwd;
   const located = async (query: URLSearchParams, data: (directory: string) => unknown): Promise<unknown> => {
     const directory = directoryOf(query);
@@ -572,6 +574,15 @@ export function createRoutes({ store, catalog, live, processes, shutdown, cwd, c
     }),
     // The app has closed: stop everything agents started, then exit.
     route("POST", "/api/shutdown", () => shutdown()),
+    // Phone access; only this machine may call these (`http.ts`).
+    route("GET", "/api/remote", async () => ({ data: await remote.status() })),
+    route("PUT", "/api/remote", async ({ body }) => {
+      if (typeof body.enabled !== "boolean") throw invalid('"enabled" must be true or false');
+      return { data: await remote.setEnabled(body.enabled) };
+    }),
+    route("POST", "/api/remote/firewall", async () => ({ data: await remote.allowFirewall() })),
+    route("DELETE", "/api/remote/device/:id", async ({ params }) => ({ data: await remote.revoke(params[0]!) })),
+    route("POST", "/api/pair", () => ({ data: remote.pair() })),
     // The chat or subagent as omp's terminal draws it, at the Terminal panel's width: the parts changed since `since`.
     route("GET", "/api/session/:id/terminal", async ({ params, query }) => {
       const cols = Number(query.get("cols"));

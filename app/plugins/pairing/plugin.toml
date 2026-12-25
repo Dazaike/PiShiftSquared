@@ -3,7 +3,7 @@ id = "pairing"
 name = "Pairing"
 version = "0.2.0"
 contract = "1.0"
-description = "Settings > Pairing: pair another device with a QR code, remote access through the background service, and keep the screen active"
+description = "Settings > Pairing: pair a phone or computer on this network with a QR code, manage paired devices, and keep the screen active"
 entry = "init.js"
 app = "app.js"
 
