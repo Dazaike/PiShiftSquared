@@ -6,7 +6,7 @@
 
 This is the new and improved PiShift, now called PiShift². It was originally [PiShift](https://github.com/Dazaike/pishift), a terminal app in an Electron costume. We took the costume off and set it on fire. What is left is a native Rust window that does not ship a web browser to draw some text.
 
-PiShift² is a Windows desktop app for the [omp](https://github.com/can1357/oh-my-pi) coding agent. A small local bridge (TypeScript, run by Bun) talks to omp. Version 2.0.0.
+PiShift² is a Windows desktop app for the [omp](https://github.com/can1357/oh-my-pi) coding agent. A small local bridge (TypeScript, run by Bun) talks to omp. Version 2.0.1.
 
 ## What it does
 
@@ -30,12 +30,12 @@ PiShift² is a Windows desktop app for the [omp](https://github.com/can1357/oh-m
 
 `idiot-proof`
 
-1. Download `PiShiftSquared-2.0.0-Setup.exe` from the latest release.
+1. Download `PiShiftSquared-2.0.1-Setup.exe` from the latest release.
 2. Run it. It installs for your user, adds a PiShift² shortcut and opens the app.
 
 The setup is not signed, so Windows may ask if you are sure. You are.
 
-Allergic to installers? Take `PiShiftSquared-2.0.0-windows-x64.zip`, extract it and double-click `PiShiftSquared.cmd`. Not the `.exe` inside. That opens the app without the bridge, and then it has nobody to talk to.
+Allergic to installers? Take `PiShiftSquared-2.0.1-windows-x64.zip`, extract it and double-click `PiShiftSquared.cmd`. Not the `.exe` inside. That opens the app without the bridge, and then it has nobody to talk to.
 
 ## Build it yourself
 

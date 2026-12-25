@@ -1,13 +1,11 @@
 # Changelog
 
-## [Unreleased]
+## [v2.0.1] - 2026-12-24
 
 ### Fixed
-- Closing the app no longer leaves `omp.exe` and MCP servers (`node.exe`, `vp.exe`) running for up to 15 minutes. Ones your terminal omp is using are left alone.
+- Closing the app no longer leaves `omp.exe` and MCP servers (`node.exe`, `vp.exe`) running for up to 15 minutes. Ones your terminal omp is using are left alone. (`2016beb`)
 
 ## [v2.0.0] - 2026-12-24
-
-You kept watching things sit there doing nothing. Now you can see what they are doing.
 
 ### Added
 - A running command is drawn the way omp's terminal draws it: `&&` chains, loops with their count and variable, how long each step took, the latest output and the time so far. It replaces the plain list of chain steps. (`d0dcef5`)
@@ -32,8 +30,6 @@ You kept watching things sit there doing nothing. Now you can see what they are 
 
 ## [v0.1.1] - 2026-12-23
 
-Things you complained about, fixed the same day.
-
 ### Added
 - A running chain of commands lists each one under the status line, with the current one marked. No more guessing which of your eleven `&&`s is stuck.
 - Files that omp records as edited or written by a command get their own cards, diffs included, instead of hiding inside a wall of shell.
@@ -44,8 +40,6 @@ Things you complained about, fixed the same day.
 - The Terminal tab drops omp's input box and status line. You already have an input box. It is right there.
 
 ## [v0.1.0] - 2026-12-23
-
-**A completely new rewrite, built on Rust.** The new and improved [PiShift](https://github.com/Dazaike/pishift), now squared. First release of this repository, so there is no earlier version to mock.
 
 ### Added
 - A real Windows app, built from OpenCode's desktop app, running omp through a local bridge.
