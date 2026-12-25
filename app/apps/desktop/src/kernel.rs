@@ -227,7 +227,7 @@ pub fn build() -> Kernel<App> {
     b.with_feature(&crate::diag_viewer::CaptureViewerFeature);
     b.with_feature(&crate::surfaces::automations::AutomationsFeature);
     b.with_feature(&crate::surfaces::egg::EggFeature);
-    b.with_feature(&crate::surfaces::usage::UsageFeature);
+    b.with_feature(&crate::surfaces::usage::UsageFeature).with_feature(&crate::surfaces::updates::UpdatesFeature);
     b.with_feature(&crate::surfaces::recents::RecentsFeature);
     b.with_feature(&crate::surfaces::dashboard::DashboardFeature);
     b.with_feature(&crate::surfaces::tab_actions::TabActionsFeature);

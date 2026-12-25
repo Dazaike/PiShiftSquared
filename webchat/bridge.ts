@@ -8,6 +8,7 @@ import { Live } from "./live";
 import { Processes } from "./processes";
 import { createRoutes } from "./routes";
 import { DEFAULT_STATE_FILE, Store } from "./store";
+import { Updates } from "./updates";
 
 export interface BridgeOptions {
   cwd: string;
@@ -36,6 +37,12 @@ export async function startBridge(options: BridgeOptions): Promise<Bridge> {
   const catalog = new Catalog(command, processes);
   const live = new Live({ store, catalog, processes, command });
   let base = "";
+  const updates = new Updates({
+    root: resolve(import.meta.dirname, ".."),
+    command,
+    port: () => Number(new URL(base).port),
+    ompUpdated: () => catalog.close(),
+  });
   /** Stop everything the omps started, then the bridge itself. */
   const shutdown = async (): Promise<void> => {
     await live.close();
@@ -44,7 +51,7 @@ export async function startBridge(options: BridgeOptions): Promise<Bridge> {
     // After the answer has gone out.
     setImmediate(() => void close().then(options.onShutdown));
   };
-  const routes = createRoutes({ store, catalog, live, processes, shutdown, cwd: resolve(options.cwd), command, urls: () => [base] });
+  const routes = createRoutes({ store, catalog, live, processes, shutdown, cwd: resolve(options.cwd), command, urls: () => [base], updates });
   const http = await startHttp({ port: options.port, token, ui: options.ui, store, routes });
   base = `http://127.0.0.1:${http.port}`;
 

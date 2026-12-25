@@ -21,6 +21,7 @@ import { mcpServers, plugins, setMcpEnabled, skills } from "./extensions";
 import { changedFiles, homeStats } from "./home";
 import { iconKey, Icons, parseModels, pishiftModels, pishiftSettings, resolveEntries } from "./picker";
 import { folderKey, VERSION, type SessionRecord, type Store } from "./store";
+import type { Updates } from "./updates";
 import { Usage } from "./usage";
 import type { AgentId, FormAnswer, Message, ModelRef, SessionInfo } from "./wire";
 
@@ -41,6 +42,7 @@ export interface RouteDeps {
   command: string[];
   /** Base URLs the server answers on. */
   urls: () => string[];
+  updates: Updates;
 }
 
 export interface ApiRequest {
@@ -194,7 +196,7 @@ async function listFiles(directory: string): Promise<string[]> {
   }
 }
 
-export function createRoutes({ store, catalog, live, processes, shutdown, cwd, command, urls }: RouteDeps): Route[] {
+export function createRoutes({ store, catalog, live, processes, shutdown, cwd, command, urls, updates }: RouteDeps): Route[] {
   const directoryOf = (query: URLSearchParams): string => query.get("location[directory]") || cwd;
   const located = async (query: URLSearchParams, data: (directory: string) => unknown): Promise<unknown> => {
     const directory = directoryOf(query);
@@ -427,6 +429,8 @@ export function createRoutes({ store, catalog, live, processes, shutdown, cwd, c
   });
   const empty = (path: string): Route => route("GET", path, ({ query }) => located(query, () => []));
 
+  const updateState = async (): Promise<object> => ({ data: { ...(await updates.state()), running: store.running().length } });
+
   return [
     route("GET", "/api/info", () => ({
       version: VERSION,
@@ -569,6 +573,14 @@ export function createRoutes({ store, catalog, live, processes, shutdown, cwd, c
       if (target.pid === undefined && target.unit === undefined) throw invalid('"pid" or "unit" is required');
       if (!(await processes.stop(target, live))) throw new HttpError(404, "NotFoundError", "Not a chat's process");
       return undefined;
+    }),
+    // Newer releases of the app and omp. An install is a job the app polls GET for.
+    route("GET", "/api/updates", () => updateState()),
+    route("POST", "/api/updates/:target", ({ params }) => {
+      const target = params[0];
+      if (target !== "app" && target !== "omp") throw new HttpError(404, "NotFoundError", `Nothing to update: ${target}`);
+      if (!updates.start(target)) throw new HttpError(409, "ConflictError", "No update can start now");
+      return updateState();
     }),
     // The app has closed: stop everything agents started, then exit.
     route("POST", "/api/shutdown", () => shutdown()),

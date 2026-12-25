@@ -10,6 +10,7 @@ import { Live } from "./live";
 import { Processes, spared } from "./processes";
 import { Store } from "./store";
 import type { TerminalUpdate } from "./terminal";
+import { newer, Updates } from "./updates";
 import type { EventData, EventType, FormInfo, Message, SessionInfo, WireEvent } from "./wire";
 
 interface Page {
@@ -621,4 +622,51 @@ test("a new prompt commits a staged undo before omp reads it", async () => {
   expect(rewinds().slice(-2)).toEqual(["commit", "msg_redo 3"]);
   expect(await promptsOf(id)).toEqual(["msg_redo 1", "msg_redo 3"]);
   expect((await api<{ data: SessionInfo }>("GET", `/api/session/${id}`)).body.data.revert).toBeUndefined();
+});
+
+test("only a later release counts as an update", () => {
+  expect(newer("2.0.3", "2.0.2")).toBe(true);
+  expect(newer("v2.1.0", "2.0.9")).toBe(true);
+  expect(newer("19.8.14", "18.22.2")).toBe(true);
+  expect(newer("2.0.10", "2.0.9")).toBe(true);
+  expect(newer("2.0.2", "2.0.2")).toBe(false);
+  expect(newer("2.0.1", "2.0.2")).toBe(false);
+  expect(newer("1.9.9", "2.0.0")).toBe(false);
+  expect(newer("latest", "2.0.0")).toBe(false);
+});
+
+test("an installed copy offers a newer release and refuses a download that fails its checksum", async () => {
+  const install = join(root, "install");
+  mkdirSync(install);
+  writeFileSync(join(install, "package.json"), JSON.stringify({ version: "2.0.2" }));
+  let tag = "v2.0.3";
+  const updates = () =>
+    new Updates({
+      root: install,
+      command: [process.execPath, "-e", "console.log('Current version: 1.2.3\\nAlready up to date')"],
+      port: () => 0,
+      ompUpdated: async () => {},
+      fetch: (async (url: string) =>
+        url.endsWith("/latest")
+          ? Response.json({
+              tag_name: tag,
+              assets: [{ name: `PiShiftSquared-${tag.slice(1)}-windows-x64.zip`, browser_download_url: "https://example.test/zip", digest: `sha256:${"0".repeat(64)}` }],
+            })
+          : new Response("not the release")) as typeof fetch,
+    });
+
+  // A development checkout has no exe, so it never offers itself.
+  expect((await updates().state()).app.available).toBe(false);
+  writeFileSync(join(install, "PiShiftSquared.exe"), "");
+  tag = "v2.0.2";
+  expect((await updates().state()).app.available).toBe(false);
+  tag = "v2.0.3";
+  const installed = updates();
+  const state = await installed.state();
+  expect(state.app).toMatchObject({ current: "2.0.2", latest: "2.0.3", available: true });
+  expect(state.omp).toMatchObject({ current: "1.2.3", available: false });
+  expect(installed.start("omp")).toBe(false);
+  expect(installed.start("app")).toBe(true);
+  while ((await installed.state()).app.busy) await Bun.sleep(10);
+  expect((await installed.state()).app.error).toContain("checksum");
 });

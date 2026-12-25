@@ -181,6 +181,9 @@ pub fn titlebar_items(app: &App, p: &Pal) -> Option<El> {
     }
     let horizontal = chrome.layout == crate::layout_state::TabLayout::Horizontal || chrome.narrow;
     let mut items = titlebar_pills(app, p, false, !horizontal);
+    if horizontal {
+        items.extend(crate::surfaces::updates::pill(app, p, false));
+    }
     items.extend(super::titlebar_end_slots(app, p));
     items.extend(crate::surfaces::usage::strip::titlebar(app, p));
     if items.is_empty() {
@@ -192,7 +195,8 @@ pub fn titlebar_items(app: &App, p: &Pal) -> Option<El> {
 /// The sidebar's footer of titlebar items, in side tabs and the inbox (`vertical-tabs-footer`):
 /// 8 under the list, a column of pills.
 pub fn sidebar_items(app: &App, p: &Pal) -> Option<El> {
-    let items = titlebar_pills(app, p, true, false);
+    let mut items = titlebar_pills(app, p, true, false);
+    items.extend(crate::surfaces::updates::pill(app, p, true));
     (!items.is_empty()).then(|| col().key("vertical-tabs-footer").mt(8.0).w_full().items_start().children(items))
 }
 
