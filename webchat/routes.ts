@@ -18,6 +18,7 @@ import type { Live } from "./live";
 import { listMemory, readMemory, type Memory, type Target } from "./memory";
 import type { PromptInput } from "./pending";
 import type { Processes } from "./processes";
+import type { Remote } from "./remote";
 import { mcpServers, plugins, setMcpEnabled, skills } from "./extensions";
 import { changedFiles, homeStats } from "./home";
 import { iconKey, Icons, parseModels, pishiftModels, pishiftSettings, resolveEntries } from "./picker";
@@ -45,12 +46,15 @@ export interface RouteDeps {
   /** Base URLs the server answers on. */
   urls: () => string[];
   updates: Updates;
+  remote: Remote;
 }
 
 export interface ApiRequest {
   params: string[];
   query: URLSearchParams;
   body: Record<string, unknown>;
+  /** Asked by a paired device over the network. */
+  device: boolean;
 }
 
 export interface Route {
@@ -94,6 +98,10 @@ type Project = Record<string, unknown> & { id: string };
 interface FileEntry {
   path: string;
   type: "file" | "directory";
+}
+
+function deviceRefused(message: string): HttpError {
+  return new HttpError(403, "ForbiddenError", message);
 }
 
 function invalid(message: string): HttpError {
@@ -208,7 +216,7 @@ async function listFiles(directory: string): Promise<string[]> {
   }
 }
 
-export function createRoutes({ store, catalog, live, processes, memory, shutdown, cwd, command, urls, updates }: RouteDeps): Route[] {
+export function createRoutes({ store, catalog, live, processes, memory, shutdown, cwd, command, urls, updates, remote }: RouteDeps): Route[] {
   const directoryOf = (query: URLSearchParams): string => query.get("location[directory]") || cwd;
   const located = async (query: URLSearchParams, data: (directory: string) => unknown): Promise<unknown> => {
     const directory = directoryOf(query);
@@ -441,12 +449,28 @@ export function createRoutes({ store, catalog, live, processes, memory, shutdown
     }
   };
 
-  const route = (method: string, path: string, handler: Route["handler"]): Route => ({
-    method,
-    // `:name` is one captured path segment, a trailing `*` the rest of the path.
-    pattern: new RegExp(`^${path.replace(/:\w+/g, "([^/]+)").replace(/\*$/, "(.+)")}$`),
-    handler,
-  });
+  /** A paired device may read an administrator chat and stop its turn, never have it do anything. */
+  const keepFromDevices = (id: string): void => {
+    const record = store.find(id);
+    if (record && store.root(record).elevated) throw deviceRefused("This chat runs as administrator: only the computer itself may use it");
+  };
+  /** What a device may still ask of an administrator chat: none of it makes its omp do more. */
+  const harmless = /\/(interrupt|view|background)$/;
+  const route = (method: string, path: string, handler: Route["handler"]): Route => {
+    // Drawing the terminal starts the chat's omp, so that read is guarded with the writes.
+    const acts = path.startsWith("/api/session/:id") && (method !== "GET" || path.endsWith("/terminal")) && !harmless.test(path);
+    return {
+      method,
+      // `:name` is one captured path segment, a trailing `*` the rest of the path.
+      pattern: new RegExp(`^${path.replace(/:\w+/g, "([^/]+)").replace(/\*$/, "(.+)")}$`),
+      handler: acts
+        ? (request) => {
+            if (request.device) keepFromDevices(request.params[0]!);
+            return handler(request);
+          }
+        : handler,
+    };
+  };
   const empty = (path: string): Route => route("GET", path, ({ query }) => located(query, () => []));
 
   const updateState = async (): Promise<object> => ({ data: { ...(await updates.state()), running: store.running().length } });
@@ -604,6 +628,15 @@ export function createRoutes({ store, catalog, live, processes, memory, shutdown
     }),
     // The app has closed: stop everything agents started, then exit.
     route("POST", "/api/shutdown", () => shutdown()),
+    // Phone access; only this machine may call these (`http.ts`).
+    route("GET", "/api/remote", async () => ({ data: await remote.status() })),
+    route("PUT", "/api/remote", async ({ body }) => {
+      if (typeof body.enabled !== "boolean") throw invalid('"enabled" must be true or false');
+      return { data: await remote.setEnabled(body.enabled) };
+    }),
+    route("POST", "/api/remote/firewall", async () => ({ data: await remote.allowFirewall() })),
+    route("DELETE", "/api/remote/device/:id", async ({ params }) => ({ data: await remote.revoke(params[0]!) })),
+    route("POST", "/api/pair", () => ({ data: remote.pair() })),
     // The chat or subagent as omp's terminal draws it, at the Terminal panel's width: the parts changed since `since`.
     route("GET", "/api/session/:id/terminal", async ({ params, query }) => {
       const cols = Number(query.get("cols"));
@@ -631,16 +664,18 @@ export function createRoutes({ store, catalog, live, processes, memory, shutdown
       if (text === undefined) throw new HttpError(404, "FileNotFoundError", `Plan not found: ${name}`);
       return { data: { text } };
     }),
-    route("POST", "/api/jobs/cancel", async ({ body }) => {
+    route("POST", "/api/jobs/cancel", async ({ body, device }) => {
       if (typeof body.sessionID !== "string" || typeof body.id !== "string") throw invalid('"sessionID" and "id" are required');
+      if (device) keepFromDevices(body.sessionID);
       await session(body.sessionID).cancelJob(body.id);
       return undefined;
     }),
     route("GET", "/api/elevated", () => ({ data: store.elevated() })),
-    route("POST", "/api/session/:id/restart", async ({ params, body }) => {
+    route("POST", "/api/session/:id/restart", async ({ params, body, device }) => {
       const record = sessionRecord(params[0]!);
       if (record.parent) throw invalid("Not available in a subagent");
       const elevated = typeof body.elevated === "boolean" ? body.elevated : (record.elevated ?? false);
+      if (elevated && device) throw deviceRefused("Only the computer itself may restart a chat as administrator");
       if (elevated && process.platform !== "win32") throw invalid("Restarting as administrator is Windows only");
       try {
         await live.restart(record, elevated);

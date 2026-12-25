@@ -236,7 +236,7 @@ export class Updates {
       `conhost.exe --headless powershell -NoProfile -ExecutionPolicy Bypass -File "${join(root, "webchat", "update.ps1")}"` +
       ` -Dest "${root}" -Source "${source}" -Work "${work}" -Port ${this.options.port()} -BridgeId ${process.pid}`;
     await run(
-      "powershell",
+      join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
       [
         "-NoProfile",
         "-NonInteractive",

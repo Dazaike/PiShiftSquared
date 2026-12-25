@@ -18,7 +18,7 @@ const { values } = parseArgs({
   },
 });
 
-// The desktop app uses the API alone; a release carries no web UI.
+// The web app paired phones open (`app/scripts/web.ps1` builds it); the desktop app uses the API alone.
 const built = join(import.meta.dirname, "ui-dist");
 const ui = values.ui ?? (existsSync(join(built, "index.html")) ? built : undefined);
 

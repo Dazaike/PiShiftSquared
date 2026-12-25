@@ -175,7 +175,8 @@ fn apply(s: &mut App, tx: &mut Tx, seq: u64, install: Option<Target>, reply: Res
 
 fn poll(s: &mut App, now: f64) -> bool {
     let due = s.kernel.slots.try_untracked(&UPDATES).is_some_and(|u| matches!(u.poll, Poll::At(at) if now >= at));
-    if due && s.live_server_ref().is_some() && !crate::headless() {
+    // A phone may not update the computer, so its web app never asks.
+    if due && !cfg!(target_arch = "wasm32") && s.live_server_ref().is_some() && !crate::headless() {
         send(s, None);
     }
     false

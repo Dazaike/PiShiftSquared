@@ -6,7 +6,7 @@
   "scripts": {
     "bridge": "bun webchat/server.ts",
     "typecheck": "tsc --noEmit -p webchat/tsconfig.json",
-    "test": "bun test webchat/bridge.test.ts webchat/history.test.ts"
+    "test": "bun test webchat/bridge.test.ts webchat/history.test.ts webchat/remote.test.ts"
   },
   "devDependencies": {
     "@types/node": "24.13.3",
