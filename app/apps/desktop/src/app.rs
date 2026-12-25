@@ -773,7 +773,9 @@ impl App {
                 Route::Home | Route::Automations => None,
             }
         };
-        let here = here.filter(|h| !opencode_kit::path::is_scratch(h.as_str()));
+        // A folder no project holds is no project either: the chat gets a temporary folder.
+        let loose = |dir: &str| scratch && !self.projects.is_empty() && self.project_at(dir).is_none();
+        let here = here.filter(|h| !opencode_kit::path::is_scratch(h.as_str()) && !matches!(h, start_location::Here::Page(dir) if loose(dir)));
         if here.is_none() && scratch {
             return self.start_scratch(start_location::Scratch::New, tx);
         }

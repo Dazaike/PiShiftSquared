@@ -112,6 +112,8 @@ interface State {
   meta: Record<string, { agent?: AgentId; model?: ModelRef }>;
   /** Folders removed from Recent Folders here, as `folderKey`s. */
   hiddenFolders?: string[];
+  /** Folders opened as projects here, by path, with when. */
+  openedFolders?: Record<string, number>;
   /** The model switcher list and usage strip settings, once edited here. */
   models?: CustomModelConfig[];
   usage?: UsageTrackerSettings;
@@ -135,6 +137,7 @@ function readState(path: string): State {
     archived: stored.archived ?? {},
     meta: stored.meta ?? {},
     hiddenFolders: stored.hiddenFolders,
+    openedFolders: stored.openedFolders,
     children: stored.children,
     reverted: stored.reverted,
     models: stored.models,
@@ -249,6 +252,16 @@ export class Store {
 
   hiddenFolders(): Set<string> {
     return new Set(this.state.hiddenFolders);
+  }
+
+  openedFolders(): Record<string, number> {
+    return this.state.openedFolders ?? {};
+  }
+
+  openFolder(directory: string): void {
+    (this.state.openedFolders ??= {})[directory] = Date.now();
+    this.state.hiddenFolders = this.state.hiddenFolders?.filter((key) => key !== folderKey(directory));
+    this.save();
   }
 
   hideFolders(directories: string[]): void {

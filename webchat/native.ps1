@@ -39,7 +39,7 @@ if (-not (Test-Bridge)) {
   $bun = Join-Path $env:APPDATA 'npm\node_modules\bun\bin\bun.exe'
   if (-not (Test-Path $bun)) { $bun = (Get-Command bun.exe -ErrorAction SilentlyContinue).Source }
   if (-not $bun) { Stop-With 'Bun was not found, so the bridge to omp could not start.' }
-  $bridge = Start-Process $bun -ArgumentList 'run', 'webchat/server.ts', '--no-open' -WorkingDirectory $repo `
+  $bridge = Start-Process $bun -ArgumentList 'run', 'webchat/server.ts', '--no-open', '--no-project' -WorkingDirectory $repo `
     -WindowStyle Hidden -RedirectStandardError $log -PassThru
   for ($i = 0; $i -lt 400 -and -not (Test-Bridge); $i++) {
     if ($bridge.HasExited) { break }

@@ -1,11 +1,11 @@
-/** CLI: `bun run webchat [--cwd dir] [--port n] [--ui url|dir] [--password text] [--no-open]`. */
+/** CLI: `bun run webchat [--cwd dir | --no-project] [--port n] [--ui url|dir] [--password text] [--no-open]`. */
 
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { startBridge } from "./bridge";
-
+import { NO_PROJECT_DIR } from "./routes";
 const { values } = parseArgs({
   options: {
     cwd: { type: "string" },
@@ -13,6 +13,8 @@ const { values } = parseArgs({
     ui: { type: "string" },
     password: { type: "string" },
     "no-open": { type: "boolean" },
+    // The desktop app: what nothing has picked a folder for runs in a temporary one, in no project.
+    "no-project": { type: "boolean" },
   },
 });
 
@@ -21,8 +23,9 @@ const built = join(import.meta.dirname, "ui-dist");
 const ui = values.ui ?? (existsSync(join(built, "index.html")) ? built : undefined);
 
 try {
+  if (values["no-project"]) mkdirSync(NO_PROJECT_DIR, { recursive: true });
   const bridge = await startBridge({
-    cwd: values.cwd ?? process.cwd(),
+    cwd: values["no-project"] ? NO_PROJECT_DIR : (values.cwd ?? process.cwd()),
     port: values.port === undefined ? 4114 : Number(values.port),
     ui,
     token: values.password,

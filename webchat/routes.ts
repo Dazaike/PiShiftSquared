@@ -79,6 +79,10 @@ const run = promisify(execFile);
 /** Where a chat in no project runs; the app knows such a folder by this layout and a UUID name. */
 const SCRATCH_DIR = join(tmpdir(), "opencode", "scratch");
 const isScratch = (directory: string): boolean => folderKey(dirname(directory)) === folderKey(SCRATCH_DIR);
+/** The desktop app's default folder, where nothing has picked one. */
+export const NO_PROJECT_DIR = join(SCRATCH_DIR, "00000000-0000-4000-8000-000000000000");
+/** `C:`, `C:\` or `/`: the whole drive is inside it, so it is never a project or a recent folder. */
+const isDriveRoot = (directory: string): boolean => /^(?:[a-z]:)?[\\/]*$/i.test(directory);
 
 /** A project as the app lists it. */
 type Project = Record<string, unknown> & { id: string };
@@ -233,31 +237,44 @@ export function createRoutes({ store, catalog, live, processes, shutdown, cwd, c
     });
 
   let projects: { at: number; data: Project[] } | undefined;
+  /** Folders chatted in or opened here, the latest first, with when. */
+  const workedIn = (): [directory: string, at: number][] =>
+    [
+      ...store.list().map((record): [string, number] => [record.directory, record.updated]),
+      ...Object.entries(store.openedFolders()),
+    ].sort((a, b) => b[1] - a[1]);
+
   const listProjects = (): Project[] => {
     if (projects && Date.now() - projects.at < CACHE_MS) return projects.data;
     const seen = new Set<string>();
     const data: Project[] = [];
     const metas = store.projects();
-    for (const directory of [cwd, ...loadRecentFolders()]) {
+    const worked = workedIn();
+    const listed: [directory: string, active: number][] = [
+      ...worked,
+      ...[cwd, ...loadRecentFolders()].map((directory): [string, number] => [directory, 0]),
+    ];
+    for (const [directory, active] of listed) {
       const id = projectIdFor(directory);
       // A chat in no project is not a project of its own.
-      if (seen.has(id) || isScratch(directory)) continue;
+      if (seen.has(id) || isScratch(directory) || isDriveRoot(directory)) continue;
       seen.add(id);
-      const stat = statSync(directory);
-      const updated = Math.round(stat.mtimeMs);
+      const stat = statSync(directory, { throwIfNoEntry: false });
+      if (!stat?.isDirectory()) continue;
       data.push({
         id,
         canonical: directory,
         name: metas[id]?.name || basename(directory) || directory,
         icon: metas[id]?.icon,
         vcs: existsSync(join(directory, ".git")) ? "git" : undefined,
-        time: { created: Math.round(stat.birthtimeMs), updated, active: updated },
+        time: { created: Math.round(stat.birthtimeMs), updated: Math.round(stat.mtimeMs), active },
         sandboxes: [],
       });
     }
     projects = { at: Date.now(), data };
     return data;
   };
+
 
   const files = new Map<string, { at: number; entries: Promise<FileEntry[]> }>();
   const fileEntries = (directory: string): Promise<FileEntry[]> => {
@@ -302,16 +319,13 @@ export function createRoutes({ store, catalog, live, processes, shutdown, cwd, c
   /** PiShift's Recent Folders, most recently worked in first. */
   const recentFolders = (): string[] => {
     const persisted = pishiftSettings().recentFolders;
-    const used = store
-      .list()
-      .sort((a, b) => b.updated - a.updated)
-      .map((record) => record.directory);
     const hidden = store.hiddenFolders();
     return loadRecentFolders([
-      ...used,
+      ...workedIn().map(([directory]) => directory),
       ...(Array.isArray(persisted) ? persisted.filter((folder): folder is string => typeof folder === "string") : []),
-    ]).filter((folder) => !hidden.has(folderKey(folder)) && !isScratch(folder));
+    ]).filter((folder) => !hidden.has(folderKey(folder)) && !isScratch(folder) && !isDriveRoot(folder));
   };
+
 
   const listSessions = (query: URLSearchParams): object => {
     const parent = query.get("parentID");
@@ -446,7 +460,13 @@ export function createRoutes({ store, catalog, live, processes, shutdown, cwd, c
       return { data: listProjects().find((project) => project.id === id) };
     }),
     route("GET", "/api/location", ({ query }) => {
-      const directory = directoryOf(query);
+      const asked = query.get("location[directory]");
+      const directory = asked ? resolve(asked) : cwd;
+      // Asking about a folder is how the app adds it as a project.
+      if (asked && !isScratch(directory) && !isDriveRoot(directory) && statSync(directory, { throwIfNoEntry: false })?.isDirectory()) {
+        store.openFolder(directory);
+        projects = undefined;
+      }
       return { directory, project: { id: projectIdFor(directory), directory, canonical: directory } };
     }),
 
@@ -793,7 +813,8 @@ export function createRoutes({ store, catalog, live, processes, shutdown, cwd, c
     // Shells still running, for the UI's own terminal tool; omp's run inside a turn.
     empty("/api/shell"),
     route("POST", "/api/worktree/refresh", () => undefined),
-    route("GET", "/api/experimental/flag", ({ query }) => located(query, () => ({}))),
+    // `no_project` lets the app start a chat in a folder of its own when it is in no project.
+    route("GET", "/api/experimental/flag", ({ query }) => located(query, () => ({ no_project: true }))),
     route("GET", "/api/experimental/job", () => ({ data: [] })),
     route("GET", "/api/vcs", ({ query }) =>
       located(query, async (directory) => {
