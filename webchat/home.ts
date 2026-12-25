@@ -5,11 +5,45 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { readSessionHeader } from "./history";
 
 const STATS_DB = join(homedir(), ".omp", "stats.db");
 const DAY_MS = 86_400_000;
 const RANGES: Record<string, number> = { "1y": 365, "6mo": 182, "3mo": 91, "30d": 30, "7d": 7 };
 const CHANGES = 50;
+const SPEND_ROWS = 8;
+
+/**
+ * What the range's requests cost at list price (on a subscription that isn't a bill), by every
+ * agent omp records: main sessions, subagents, advisors and background calls such as titles.
+ * Only what omp has synced into its stats database is here.
+ */
+export interface Spend {
+  cost: number;
+  /** The part of `cost` subagents spent. */
+  subagentCost: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  /** Requests omp had no price for, so `cost` leaves them out. */
+  unpriced: number;
+  /** When the newest request counted was made, as local words: `Dec 24, 2:41 PM`. */
+  until?: string;
+  /** Every local day of the range, oldest first. */
+  days: { day: string; cost: number; tokens: number }[];
+  /** The costliest models and project folders; the counts are of all of them. */
+  models: SpendRow[];
+  modelCount: number;
+  projects: SpendRow[];
+  projectCount: number;
+}
+
+export interface SpendRow {
+  name: string;
+  cost: number;
+  tokens: number;
+}
 
 export interface HomeStats {
   sessions: number;
@@ -24,6 +58,7 @@ export interface HomeStats {
   /** Replies per day for the last 53 weeks, from a Sunday up to today, whatever the range. */
   heat: number[];
   models: { model: string; messages: number; tokens: number }[];
+  spend: Spend;
 }
 
 export interface Change {
@@ -66,13 +101,61 @@ export function heatmap(days: { day: string; count: number }[], today: Date): nu
   );
 }
 
-export function homeStats(range: string, now = new Date()): HomeStats {
-  const empty: HomeStats = { sessions: 0, messages: 0, totalTokens: 0, activeDays: 0, currentStreak: 0, longestStreak: 0, heat: [], models: [] };
-  if (!existsSync(STATS_DB)) return empty;
-  const db = new DatabaseSync(STATS_DB, { readOnly: true });
+const NO_SPEND: Spend = {
+  cost: 0, subagentCost: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, unpriced: 0,
+  days: [], models: [], modelCount: 0, projects: [], projectCount: 0,
+};
+
+/** The folder a project's sessions ran in, from one of them; omp's name for it when none is left. */
+function projectPath(db: DatabaseSync, folder: string): string {
+  const row = db.prepare("SELECT session_file FROM messages WHERE folder = ? AND agent_type = 'main' ORDER BY id DESC LIMIT 1").get(folder) as
+    | { session_file: string }
+    | undefined;
+  return (row && readSessionHeader(row.session_file).cwd) || folder;
+}
+
+/** `since` is a local midnight, so the hourly rollup cuts exactly there (in whole-hour time zones). */
+function spendSince(db: DatabaseSync, since: number, span: number, now: Date): Spend {
+  const totals = db
+    .prepare(
+      `SELECT total(cost_total) AS cost, total(cost_total) FILTER (WHERE agent_type = 'subagent') AS subagentCost,
+        total(input_tokens) AS inputTokens, total(output_tokens) AS outputTokens,
+        total(cache_read_tokens) AS cacheReadTokens, total(cache_write_tokens) AS cacheWriteTokens,
+        total(unpriced) AS unpriced, max(last_ts) AS until
+      FROM message_rollup WHERE bucket >= ?`,
+    )
+    .get(since) as Pick<Spend, "cost" | "subagentCost" | "inputTokens" | "outputTokens" | "cacheReadTokens" | "cacheWriteTokens" | "unpriced"> & { until: number | null };
+  const by = <T>(key: string): T[] =>
+    db
+      .prepare(`SELECT ${key} AS name, total(cost_total) AS cost, total(total_tokens) AS tokens FROM message_rollup WHERE bucket >= ? GROUP BY name ORDER BY cost DESC, tokens DESC`)
+      .all(since) as T[];
+  const daily = new Map(by<SpendRow>("date(bucket / 1000, 'unixepoch', 'localtime')").map((row) => [row.name, row]));
+  const models = by<SpendRow>("model");
+  const projects = by<SpendRow>("folder");
+  return {
+    ...totals,
+    until: totals.until === null ? undefined : new Date(totals.until).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }),
+    days: Array.from({ length: span }, (_, index) => {
+      const day = dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - (span - 1 - index)));
+      return { day, cost: daily.get(day)?.cost ?? 0, tokens: daily.get(day)?.tokens ?? 0 };
+    }),
+    models: models.slice(0, SPEND_ROWS).map(({ name, cost, tokens }) => ({ name, cost, tokens })),
+    modelCount: models.length,
+    projects: projects.slice(0, SPEND_ROWS).map(({ name, cost, tokens }) => ({ name: projectPath(db, name), cost, tokens })),
+    projectCount: projects.length,
+  };
+}
+
+export function homeStats(range: string, now = new Date(), path = STATS_DB): HomeStats {
+  const empty: HomeStats = { sessions: 0, messages: 0, totalTokens: 0, activeDays: 0, currentStreak: 0, longestStreak: 0, heat: [], models: [], spend: NO_SPEND };
+  if (!existsSync(path)) return empty;
+  const db = new DatabaseSync(path, { readOnly: true });
   try {
+    // omp creates the file before its tables.
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'message_rollup'").get()) return empty;
     const span = RANGES[range] ?? RANGES["1y"]!;
-    const since = now.getTime() - span * DAY_MS;
+    // Whole local days, today included.
+    const since = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (span - 1)).getTime();
     const local = "date(bucket / 1000, 'unixepoch', 'localtime')";
     const all = <T>(sql: string, from: number): T[] => db.prepare(sql).all(from) as T[];
 
@@ -107,6 +190,7 @@ export function homeStats(range: string, now = new Date()): HomeStats {
       favoriteModel: models[0]?.model,
       heat: heatmap(year, now),
       models: models.map(({ model, messages, tokens }) => ({ model, messages, tokens })),
+      spend: spendSince(db, since, span, now),
     };
   } finally {
     db.close();
