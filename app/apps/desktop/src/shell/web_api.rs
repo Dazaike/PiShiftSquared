@@ -162,11 +162,9 @@ fn blur_slot<T: 'static>(
 }
 
 fn any_settings_focused(sp: &crate::settings::pages::State) -> bool {
-    sp.search.focused
-        || sp.find.query.focused
+    sp.find.query.focused
         || sp.fonts.ui.focused
         || sp.fonts.code.focused
-        || sp.fonts.terminal.focused
         || matches!(
             &sp.theme_picker,
             crate::settings::pages::theme_picker::State::Open { query, .. } if query.focused
@@ -174,19 +172,16 @@ fn any_settings_focused(sp: &crate::settings::pages::State) -> bool {
         || sp.shortcuts.filter.focused
         || sp.projects.filter.focused
         || sp.project.name.focused
-        || sp.project.startup.focused
         || sp.secrets.editor.as_ref().is_some_and(|ed| ed.name.focused || ed.value.focused)
 }
 
 fn blur_settings_inputs(sp: &mut crate::settings::pages::State) {
-    sp.search.focused = false;
     sp.find.query.focused = false;
     sp.fonts.blur();
     sp.theme_picker.blur();
     sp.shortcuts.filter.focused = false;
     sp.projects.filter.focused = false;
     sp.project.name.focused = false;
-    sp.project.startup.focused = false;
     sp.secrets.blur();
 }
 

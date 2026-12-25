@@ -145,7 +145,7 @@ if (-not $NoBuild) {
         $matchedWasmOutDir = $false
         & $runCargo @wrap @CargoArgs --message-format=json-render-diagnostics | ForEach-Object {
           $line = [string]$_
-          if ($line.StartsWith('{') -and $line.Contains('"build-script-executed"') -and $line.Contains('opencode-desktop')) {
+          if ($line.StartsWith('{') -and $line.Contains('"build-script-executed"') -and $line.Contains('PiShiftSquared')) {
             try {
               $msg = $line | ConvertFrom-Json
               if ($msg.reason -eq 'build-script-executed' -and $msg.out_dir -and $msg.package_id) {
@@ -153,7 +153,7 @@ if (-not $NoBuild) {
                 $outDir = [string]$msg.out_dir
                 # Match exact package_id across Cargo pkgid specs (and legacy format) without
                 # depending on the pre-1.100 build/<pkg>-<hash>/out directory layout.
-                $isDesktop = $pkgId -match '(?:^opencode-desktop |#opencode-desktop(?:@|$)|/opencode-desktop#[0-9])'
+                $isDesktop = $pkgId -match '(?:^PiShiftSquared |#PiShiftSquared(?:@|$)|/PiShiftSquared#[0-9])'
                 if ($isDesktop) {
                   $isWasmOut = ($outDir -match '[/\\]wasm32-unknown-unknown[/\\]') -or (Test-Path -LiteralPath (Join-Path (Join-Path $outDir 'web-plugins') 'index.json') -PathType Leaf)
                   if ($isWasmOut -or -not $matchedWasmOutDir) {
@@ -812,7 +812,7 @@ fs.writeFileSync(path.join(nextDir, 'split-manifest.json'), JSON.stringify(manif
     }
   } else {
     if ([string]::IsNullOrWhiteSpace($script:opencodeDesktopOutDir)) {
-      throw 'Cargo build did not emit a wasm32 build-script-executed out_dir for opencode-desktop; cannot stage plugins/*.psbcpack safely.'
+      throw 'Cargo build did not emit a wasm32 build-script-executed out_dir for PiShiftSquared; cannot stage plugins/*.psbcpack safely.'
     }
     $resolvedDesktopOutDir = $script:opencodeDesktopOutDir
   }
