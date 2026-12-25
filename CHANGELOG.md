@@ -1,5 +1,18 @@
 # Changelog
 
+## [v2.0.2] - 2026-12-24
+
+### Added
+- Pin Browser, Terminal, Usage and the other New tab rows to the chat header, and drag the header icons into any order. (`e589cda`)
+- Pin commands and skills to the chat header from the `/` menu and run them in one click, without losing what you have typed. (`e589cda`)
+
+### Changed
+- A chat in no project runs in a temporary folder and says No project, instead of running in the app's own folder. (`aa70169`)
+
+### Fixed
+- A folder you add as a project is listed under its own name, not filed under `C:` as a worktree. (`aa70169`)
+- Projects and recent folders are ordered by when you last used them, and include folders you have added but not chatted in yet. (`aa70169`)
+
 ## [v2.0.1] - 2026-12-24
 
 ### Fixed
