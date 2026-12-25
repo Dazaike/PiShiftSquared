@@ -13,6 +13,8 @@ use crate::palette::Pal;
 use crate::pickers::PickerHost as _;
 use crate::{App, Route};
 
+mod spend;
+
 pub(crate) static DASHBOARD: Slot<State> = Slot::new();
 
 static PISHIFT_MARK: Icon = Icon::svg("pishift-mark", include_str!("../../assets/pishift-mark.svg"));
@@ -60,6 +62,7 @@ struct Stats {
     favorite_model: Option<String>,
     heat: Vec<u32>,
     models: Vec<Model>,
+    spend: spend::Spend,
     changes: Vec<Change>,
     folders: Vec<String>,
     chats: Vec<Chat>,
@@ -173,7 +176,7 @@ pub(crate) fn page(s: &App, p: &Pal, panel_w: f32) -> El {
         .child(starts(p, &folder))
         .child(panel(p, state, stats, width));
     if let Some(stats) = stats {
-        content = content.child(
+        content = content.child(spend::view(p, &stats.spend, RANGES[state.range])).child(
             row()
                 .key("dashboard-foot")
                 .w_full()
