@@ -2,7 +2,8 @@
  * What the omps the bridge starts have running. On Windows each chat has a job object its omps are
  * put in, so everything they start stays that chat's: detached processes too, and across omp
  * restarts. The jobs set no limits; they only say which processes are whose. omp's per-user daemon,
- * shared with the user's terminal, is never killed. Elsewhere all of this does nothing.
+ * shared with the user's terminal, is never killed; shutting down stops what it holds for no
+ * session, and it then exits by itself. Elsewhere all of this does nothing.
  */
 
 import { dlopen, ptr } from "bun:ffi";
@@ -20,6 +21,8 @@ const DAEMON = /\s__omp_worker_daemon(?=\s|"|$)/;
 const APP = "PiShiftSquared.exe";
 /** Daemon unit states with nothing left to stop. */
 const ENDED: Partial<Record<string, true>> = { exited: true, failed: true };
+/** Unit kinds the daemon keeps running for minutes after their last session: MCP servers and model workers. */
+const LINGERING: Partial<Record<string, true>> = { mcp: true, infer: true };
 
 const PROCESS_TERMINATE = 0x0001;
 const PROCESS_SET_QUOTA = 0x0100;
@@ -43,6 +46,8 @@ export interface Unit {
   /** The omp session that started it. */
   owner?: string | null;
   scope?: { dir?: string };
+  /** How many sessions hold it. */
+  leases?: number;
 }
 
 export interface ProcessEntry {
@@ -355,16 +360,15 @@ export class Processes {
     return false;
   }
 
-  /** Stop the services of the chats this run had, then kill whatever their omps left running. */
+  /**
+   * Stop the services of the chats this run had, kill whatever their omps left running, then stop
+   * the daemon's MCP servers and model workers that no session holds anymore.
+   */
   async shutdown(): Promise<void> {
     if (!win) return;
     const units = await this.units(true);
     const owners = this.owners(units);
-    await Promise.all(
-      units
-        .filter((unit) => unit.kind === "proc" && !ENDED[unit.state] && owners.has(unit.owner!))
-        .map((unit) => this.stopUnit(unit).catch((error) => console.warn(`processes: ${unit.label}: ${error.message}`))),
-    );
+    await this.stopUnits(units.filter((unit) => unit.kind === "proc" && owners.has(unit.owner!)));
     // A process can start another while this runs, so look again until none are left.
     for (let pass = 0; pass < 3; pass++) {
       const table = win.table();
@@ -375,6 +379,8 @@ export class Processes {
       }
       if (!killed) break;
     }
+    // Listed again: the omps that are gone have let go of theirs.
+    await this.stopUnits((await this.units(true)).filter((unit) => LINGERING[unit.kind] && unit.leases === 0));
   }
 
   private units(fresh = false): Promise<Unit[]> {
@@ -392,6 +398,14 @@ export class Processes {
     );
     this.listed = { at: Date.now(), units };
     return units;
+  }
+
+  private async stopUnits(units: Unit[]): Promise<void> {
+    await Promise.all(
+      units
+        .filter((unit) => !ENDED[unit.state])
+        .map((unit) => this.stopUnit(unit).catch((error) => console.warn(`processes: ${unit.label}: ${error.message}`))),
+    );
   }
 
   private async stopUnit(unit: Unit): Promise<void> {

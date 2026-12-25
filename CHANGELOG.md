@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+- Closing the app no longer leaves `omp.exe` and MCP servers (`node.exe`, `vp.exe`) running for up to 15 minutes. Ones your terminal omp is using are left alone.
+
 ## [v2.0.0] - 2026-12-24
 
 You kept watching things sit there doing nothing. Now you can see what they are doing.
