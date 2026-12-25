@@ -376,20 +376,6 @@ pub(super) fn collapse_in_row(
 }
 
 #[inline(never)]
-pub(super) fn set_instant(
-    s: &mut dyn DisclosureOps,
-    tx: &mut Tx,
-    key: &str,
-    default_open: bool,
-    hold: &str,
-) {
-    let opening = !is_open(s, key, default_open);
-    tx.instant();
-    shut_or_open(s, key, opening, default_open);
-    anchor(s, tx, opening, hold, hold);
-}
-
-#[inline(never)]
 fn step_follow_disclosure(
     ends: &mut Ends,
     tx: &mut Tx,

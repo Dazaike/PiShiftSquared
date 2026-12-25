@@ -462,6 +462,9 @@ fn file_item<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, group: &str, item: &Item,
     write_file_disclosure_key(&mut k, group, shown);
     // Until pressed, `default_open` decides: Timeline detail's Edits, or shut in Changed files.
     let open = crate::disclosure::is_open(s, &k, default_open);
+    // Shutting keeps the change laid out under the closing row until the fold lands.
+    let closing = crate::disclosure::is_shutting(s, &k);
+    let mounted = open || closing;
     let first_entry = &item.entries[0];
     let owner = first_entry.call;
     let owner_sum = owner.summary();
@@ -473,9 +476,9 @@ fn file_item<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, group: &str, item: &Item,
     // The card's bottom corners round whichever section ends it: the errors, the change or the row.
     let end = errors.is_none();
     let top = if shape.first { RADIUS } else { 0.0 };
-    let bottom = if shape.last && end && !open { RADIUS } else { 0.0 };
+    let bottom = if shape.last && end && !mounted { RADIUS } else { 0.0 };
     let kind = item.kind();
-    let (chained, counts) = if open {
+    let (chained, counts) = if mounted {
         let ch = item.chained(cx.session);
         let cnt = if kind == Kind::Update { item.counts(ch.as_deref()) } else { (0, 0) };
         (ch, cnt)
@@ -483,16 +486,14 @@ fn file_item<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, group: &str, item: &Item,
         (None, if kind == Kind::Update { item.collapsed_update_counts() } else { (0, 0) })
     };
     let change = change_badge(p, kind, counts);
-    // File diffs open and close without animating their parent group's fold glide
-    // (`packages/session-ui/src/timeline-next/tools/patch.tsx` `FileAccordionItem`,
-    // `packages/ui/src/data-display/accordion/accordion.css`).
+    // File diffs fold on the same spring as commands and thoughts.
     let on_toggle = {
         let (key, hold) = (k.clone(), row_key.clone());
         let gap_card_prefix = super::diff::card_gap_prefix(cx.session, &k);
         let lazy_load = item.last_lazy_file_msg().map(|m| (cx.session.to_owned(), m.to_owned(), item.path.to_owned()));
         move |s: &mut S, tx: &mut rune::Tx| {
             let opening = !crate::disclosure::is_open(s, &key, default_open);
-            crate::disclosure::set_instant::<S>(key.clone(), default_open, hold.clone())(s, tx);
+            crate::disclosure::set::<S>(key.clone(), default_open, hold.clone())(s, tx);
             if !opening {
                 s.expanded_mut().retain(|gk| !super::diff::matches_card_gap(gk, &gap_card_prefix));
             }
@@ -514,7 +515,7 @@ fn file_item<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, group: &str, item: &Item,
     };
     let actions = target.and_then(|file| s.changed_file_actions(p, cx.session, file, &row_key));
     let trigger = file_trigger_face(p, shown, row_key, open, top, bottom, change, actions.is_some()).on_press(on_toggle);
-    let views = open.then(|| {
+    let views = mounted.then(|| {
         let corner = if shape.last && end { RADIUS } else { 0.0 };
         let inner = (corner - 1.0).max(0.0);
         let diffs = item.patch_diffs(chained);
@@ -541,7 +542,7 @@ fn file_item<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, group: &str, item: &Item,
         }
         views
     });
-    wrap_file_item(p, shown, &k, cx.sticky, open, shape, trigger, actions, views, errors)
+    wrap_file_item(p, shown, &k, cx.sticky, open, closing, shape, trigger, actions, views, errors)
 }
 
 #[inline(never)]
@@ -597,7 +598,7 @@ fn file_trigger_face(p: &Pal, shown: &str, row_key: String, open: bool, top: f32
 
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
-fn wrap_file_item(p: &Pal, shown: &str, k: &str, sticky: f32, open: bool, shape: RowShape, trigger: El, actions: Option<El>, views: Option<El>, errors: Option<El>) -> El {
+fn wrap_file_item(p: &Pal, shown: &str, k: &str, sticky: f32, open: bool, closing: bool, shape: RowShape, trigger: El, actions: Option<El>, views: Option<El>, errors: Option<El>) -> El {
     // Only attach `sticky_top` (and track it for `sticky_fade`) when the item is expanded; a
     // closed row stays short so `PoseOnly` scrolling is never blocked by a collapsed file card.
     let mut header = row().key("head").w_full().fill(p.bg_base)
@@ -618,7 +619,8 @@ fn wrap_file_item(p: &Pal, shown: &str, k: &str, sticky: f32, open: bool, shape:
     if let Some(views) = views {
         let corner = if shape.last && errors.is_none() { RADIUS } else { 0.0 };
         let body = col().key("body").w_full().child(readable(p, views));
-        out = out.child(stacked_section(p, "content", p.layer1, corner, body).transition(rune::Transition::none()));
+        let section = stacked_section(p, "content", p.layer1, corner, body).transition(rune::Transition::none());
+        out = out.child(crate::disclosure::body_slot(section, closing));
     }
     if let Some(errors) = errors {
         let err_r = if shape.last { RADIUS } else { 0.0 };
