@@ -199,6 +199,11 @@ if (-not $NoBuild) {
   # Node both run: a CI runner has Node and no Bun. With neither, stop here, before the long build,
   # rather than ship a page without its steps.
   $js = (Get-Command bun -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+  # npm's bun.cmd shim cuts a multi-line `-e` script off at its first line, silently: use the exe behind it.
+  if ($js -like '*.cmd') {
+    $bunExe = Join-Path (Split-Path $js) 'node_modules\bun\bin\bun.exe'
+    if (Test-Path $bunExe) { $js = $bunExe }
+  }
   if (-not $js) {
     $js = (Get-Command node -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
     if ($js -and [int]((& $js --version) -replace '^v(\d+).*', '$1') -lt 18) { throw "scripts/web.ps1 needs Bun or Node.js 18 or newer for its build steps; this Node is $(& $js --version)." }
