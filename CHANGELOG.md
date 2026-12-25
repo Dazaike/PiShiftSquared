@@ -5,7 +5,6 @@
 ### Added
 - PiShift² tells you when a newer PiShift² or omp is out: an Update button appears in the title bar (or under the sidebar tabs), and nothing installs until you pick it. Updating PiShift² restarts the app and stops running chats.
 - Home shows what your omp usage costs: cost and tokens per day, and the costliest models and projects, for the range you pick. Costs are list-price estimates and include subagents.
-- Memory browser: open "Memory" in the sidebar to search what omp remembers, read it, edit a memory, or delete memories and summaries.
 - Phone access: Settings > Pairing shows a QR code that opens your chats in your phone's browser on the same network. It is off until you switch it on, and you can remove paired devices at any time.
 
 ### Changed

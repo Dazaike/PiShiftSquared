@@ -2,5 +2,5 @@
   "extends": "../tsconfig.json",
   "include": ["**/*.ts"],
   // omp-agents.ts imports omp's own modules, which only the omp that loads it provides.
-  "exclude": ["**/*.test.ts", "test", "ui-dist", "omp-agents.ts", "omp-session.ts", "omp-terminal.ts", "omp-shell.ts", "omp-memory.ts"]
+  "exclude": ["**/*.test.ts", "test", "ui-dist", "omp-agents.ts", "omp-session.ts", "omp-terminal.ts", "omp-shell.ts"]
 }

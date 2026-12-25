@@ -15,7 +15,6 @@ import { contextRaw, contextUsage, type ContextRequest } from "./context";
 import { readTodos } from "./history";
 import { ascendingId, projectIdFor, sessionIdFor, uuidV7 } from "./ids";
 import type { Live } from "./live";
-import { listMemory, readMemory, type Memory, type Target } from "./memory";
 import type { PromptInput } from "./pending";
 import type { Processes } from "./processes";
 import type { Remote } from "./remote";
@@ -25,7 +24,7 @@ import { iconKey, Icons, parseModels, pishiftModels, pishiftSettings, resolveEnt
 import { folderKey, VERSION, type SessionRecord, type Store } from "./store";
 import type { Updates } from "./updates";
 import { Usage } from "./usage";
-import type { AgentId, FormAnswer, MemoryKind, Message, ModelRef, SessionInfo } from "./wire";
+import type { AgentId, FormAnswer, Message, ModelRef, SessionInfo } from "./wire";
 
 const CACHE_MS = 5000;
 const MAX_FILE_BYTES = 128 << 20;
@@ -37,7 +36,6 @@ export interface RouteDeps {
   catalog: Catalog;
   live: Live;
   processes: Processes;
-  memory: Memory;
   /** Stop everything the omps started, then the bridge. */
   shutdown: () => Promise<void>;
   cwd: string;
@@ -120,16 +118,6 @@ function within(directory: string, path: string): string {
   const inside = relative(directory, full);
   if (inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside)) throw invalid("Path is outside the directory");
   return full;
-}
-
-/** The memory a request names: `bank`, `kind` and `id`. */
-function memoryTarget(body: Record<string, unknown>): Target {
-  return { bank: stringField(body, "bank"), kind: memoryKind(body.kind), id: stringField(body, "id") };
-}
-
-function memoryKind(value: unknown): MemoryKind {
-  if (value === "memory" || value === "summary" || value === "fact" || value === "file") return value;
-  throw invalid('"kind" must be "memory", "summary", "fact" or "file"');
 }
 
 function modelRef(value: unknown): ModelRef | undefined {
@@ -216,7 +204,7 @@ async function listFiles(directory: string): Promise<string[]> {
   }
 }
 
-export function createRoutes({ store, catalog, live, processes, memory, shutdown, cwd, command, urls, updates, remote }: RouteDeps): Route[] {
+export function createRoutes({ store, catalog, live, processes, shutdown, cwd, command, urls, updates, remote }: RouteDeps): Route[] {
   const directoryOf = (query: URLSearchParams): string => query.get("location[directory]") || cwd;
   const located = async (query: URLSearchParams, data: (directory: string) => unknown): Promise<unknown> => {
     const directory = directoryOf(query);
@@ -440,14 +428,6 @@ export function createRoutes({ store, catalog, live, processes, memory, shutdown
     permissions: [...record.permissions.values()],
     forms: [...record.forms.values()].filter((entry) => entry.state.status === "pending").map((entry) => entry.form),
   });
-
-  const changeMemory = async (target: Target, content?: string): Promise<void> => {
-    try {
-      await memory.change(target, content);
-    } catch (error) {
-      throw new HttpError(500, "MemoryError", error instanceof Error ? error.message : String(error));
-    }
-  };
 
   /** A paired device may read an administrator chat and stop its turn, never have it do anything. */
   const keepFromDevices = (id: string): void => {
@@ -708,27 +688,6 @@ export function createRoutes({ store, catalog, live, processes, memory, shutdown
     route("POST", "/api/usage/refresh", async () => ({ data: await usage.state(true) })),
     route("PUT", "/api/usage/settings", async ({ body }) => ({ data: await usage.save(body) })),
     route("GET", "/api/usage/icon", ({ query }) => image(usage.iconUrl(query.get("provider") ?? ""))),
-
-    route("GET", "/api/memory", ({ query }) => ({
-      data: listMemory({
-        bank: query.get("bank") ?? "",
-        kind: memoryKind(query.get("kind") || "memory"),
-        query: query.get("query") ?? "",
-        offset: Math.max(0, Math.trunc(Number(query.get("offset"))) || 0),
-        limit: Math.min(200, Math.max(1, Math.trunc(Number(query.get("limit"))) || 50)),
-      }),
-    })),
-    route("GET", "/api/memory/entry", ({ query }) => {
-      const found = readMemory(memoryTarget(Object.fromEntries(query)));
-      if (!found) throw new HttpError(404, "MemoryNotFoundError", "That memory no longer exists");
-      return { data: found };
-    }),
-    route("PATCH", "/api/memory/entry", async ({ body }) => {
-      const content = stringField(body, "content").trim();
-      if (!content) throw invalid('"content" must not be empty');
-      await changeMemory(memoryTarget(body), content);
-    }),
-    route("POST", "/api/memory/delete", ({ body }) => changeMemory(memoryTarget(body))),
 
     route("POST", "/api/session/:id/prompt", ({ params, body }) => ({
       data: session(params[0]!).prompt(promptInput(body)),

@@ -6,7 +6,6 @@ import { Catalog } from "./catalog";
 import type { Firewall } from "./firewall";
 import { startHttp } from "./http";
 import { Live } from "./live";
-import { Memory } from "./memory";
 import { Processes } from "./processes";
 import { Remote, type LanAddress } from "./remote";
 import { createRoutes } from "./routes";
@@ -43,7 +42,6 @@ export async function startBridge(options: BridgeOptions): Promise<Bridge> {
   const processes = new Processes(command, store);
   const catalog = new Catalog(command, processes);
   const live = new Live({ store, catalog, processes, command });
-  const memory = new Memory(command, processes);
   const remote = new Remote({
     stateFile: join(dirname(stateFile), "remote.json"),
     web: options.ui !== undefined,
@@ -61,13 +59,12 @@ export async function startBridge(options: BridgeOptions): Promise<Bridge> {
   const shutdown = async (): Promise<void> => {
     await live.close();
     await catalog.close();
-    await memory.close();
     await processes.shutdown();
     // After the answer has gone out.
     setImmediate(() => void close().then(options.onShutdown));
   };
   const urls = (): string[] => [base, remote.url()].filter((url) => url !== undefined);
-  const routes = createRoutes({ store, catalog, live, processes, memory, shutdown, cwd: resolve(options.cwd), command, urls, updates, remote });
+  const routes = createRoutes({ store, catalog, live, processes, shutdown, cwd: resolve(options.cwd), command, urls, updates, remote });
   const http = await startHttp({ port: options.port, token, ui: options.ui, store, routes, remote });
   base = `http://127.0.0.1:${http.port}`;
 
@@ -85,7 +82,6 @@ export async function startBridge(options: BridgeOptions): Promise<Bridge> {
   async function close(): Promise<void> {
     await live.close();
     await catalog.close();
-    await memory.close();
     await http.close();
   }
 }
