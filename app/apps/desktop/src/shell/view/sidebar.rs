@@ -314,6 +314,7 @@ pub(super) fn region_inputs(s: &App, p: &Pal) -> impl std::hash::Hash {
             hover_none,
             touch_buckets,
             crate::surfaces::usage::revision(s),
+            crate::surfaces::updates::revision(s),
         ),
         chrome(),
         opencode_i18n::locale().id(),

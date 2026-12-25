@@ -14,6 +14,7 @@ pub(crate) mod split;
 pub(crate) mod tab_actions;
 pub mod terminal;
 pub mod build_info;
+pub(crate) mod updates;
 pub(crate) mod usage;
 
 // The registration macro emits a linker section. Keep it outside Automations,
