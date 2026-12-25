@@ -1,18 +1,18 @@
 # Changelog
 
-## [Unreleased]
+## [v2.0.3] - 2026-12-25
 
 ### Added
-- PiShift² tells you when a newer PiShift² or omp is out: an Update button appears in the title bar (or under the sidebar tabs), and nothing installs until you pick it. Updating PiShift² restarts the app and stops running chats.
-- Home shows what your omp usage costs: cost and tokens per day, and the costliest models and projects, for the range you pick. Costs are list-price estimates and include subagents.
-- Phone access: Settings > Pairing shows a QR code that opens your chats in your phone's browser on the same network. It is off until you switch it on, and you can remove paired devices at any time.
+- PiShift² tells you when a newer PiShift² or omp is out: an Update button appears in the title bar (or under the sidebar tabs), and nothing installs until you pick it. Updating PiShift² restarts the app and stops running chats. (`6b4fc0e`)
+- Home shows what your omp usage costs: cost and tokens per day, and the costliest models and projects, for the range you pick. Costs are list-price estimates and include subagents. (`e59ba6c`)
+- Phone access: Settings > Pairing shows a QR code that opens your chats in your phone's browser on the same network. It is off until you switch it on, and you can remove paired devices at any time. (`be7e0c5`)
 
 ### Changed
-- The ranges on Home now cover whole days, today included.
+- The ranges on Home now cover whole days, today included. (`e59ba6c`)
 
 ### Fixed
-- File diffs fold open and shut like commands and thoughts.
-- Pair a device no longer stays on "Setting up remote access…" forever.
+- File diffs fold open and shut like commands and thoughts. (`917f821`)
+- Pair a device no longer stays on "Setting up remote access…" forever. (`be7e0c5`)
 
 ## [v2.0.2] - 2026-12-24
 

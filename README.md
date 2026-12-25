@@ -6,7 +6,7 @@
 
 This is the new and improved PiShift, now called PiShift². It was originally [PiShift](https://github.com/Dazaike/pishift), a terminal app in an Electron costume. We took the costume off and set it on fire. What is left is a native Rust window that does not ship a web browser to draw some text.
 
-PiShift² is a Windows desktop app for the [omp](https://github.com/can1357/oh-my-pi) coding agent. A small local bridge (TypeScript, run by Bun) talks to omp. Version 2.0.2.
+PiShift² is a Windows desktop app for the [omp](https://github.com/can1357/oh-my-pi) coding agent. A small local bridge (TypeScript, run by Bun) talks to omp. Version 2.0.3.
 
 ## What it does
 
@@ -16,6 +16,9 @@ PiShift² is a Windows desktop app for the [omp](https://github.com/can1357/oh-m
 - **Terminal tab.** Draws your chat with omp's own terminal renderer, subagents included. We did not build a lookalike, because lookalikes are how you get lookalike bugs.
 - **Live commands.** A running command shows its chain or loop, the step it is on, how long each one took and what it printed. No more staring at a spinner and hoping.
 - **Processes tab.** Lists what every chat is running and how much memory it is eating, with a Stop button. Close the app and everything its agents started goes with it. Your orphaned `node.exe` collection ends here.
+- **Spend on Home.** What your omp usage costs, by day, model and project. List-price estimates, so do not panic in front of the accountant.
+- **Phone access.** Settings > Pairing shows a QR code; your phone's browser gets your chats over the same Wi-Fi. It is off until you turn it on, it is plain HTTP, and a paired phone can run commands on your PC, so pair your phone and not your flatmate's.
+- **Update button.** Appears when a newer PiShift² or omp is out. Nothing installs itself.
 - **The rest.** Provider usage in the sidebar, chat names that write themselves, undo and redo, reopening the chat you closed by accident, and a side tab for `/btw` questions.
 
 ## Requirements
@@ -30,12 +33,12 @@ PiShift² is a Windows desktop app for the [omp](https://github.com/can1357/oh-m
 
 `idiot-proof`
 
-1. Download `PiShiftSquared-2.0.2-Setup.exe` from the latest release.
+1. Download `PiShiftSquared-2.0.3-Setup.exe` from the latest release.
 2. Run it. It installs for your user, adds a PiShift² shortcut and opens the app.
 
 The setup is not signed, so Windows may ask if you are sure. You are.
 
-Allergic to installers? Take `PiShiftSquared-2.0.2-windows-x64.zip`, extract it and double-click `PiShiftSquared.cmd`. Not the `.exe` inside. That opens the app without the bridge, and then it has nobody to talk to.
+Allergic to installers? Take `PiShiftSquared-2.0.3-windows-x64.zip`, extract it and double-click `PiShiftSquared.cmd`. Not the `.exe` inside. That opens the app without the bridge, and then it has nobody to talk to.
 
 ## Build it yourself
 
@@ -58,6 +61,14 @@ Changed the bridge?
 bun install
 bun run typecheck
 bun run test
+```
+
+Packaging a release? The phone needs the web app, built into `webchat/ui-dist` first:
+
+```powershell
+pwsh app/scripts/web.ps1 -NoServe -Out "$PWD/webchat/ui-dist"
+cargo build --manifest-path app/Cargo.toml --profile release-thin -p PiShiftSquared --no-default-features --features embed-plugins,knobs
+python installer/package.py
 ```
 
 ## Credits
