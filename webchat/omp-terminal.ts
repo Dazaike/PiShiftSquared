@@ -82,7 +82,36 @@ const SETTLE_ROUNDS = 8;
 interface Entry {
   id: string;
   type: string;
-  message?: { role?: string };
+  message?: { role?: string; content?: unknown[]; toolCallId?: string };
+}
+
+/**
+ * Parts a turn from its `ask` calls that still wait for an answer. omp draws nothing in the transcript
+ * for a running one (its form sits above omp's composer, which this screen has not), so they are
+ * replayed by themselves. Their ids are changed so the replay finds no record of them running.
+ */
+function splitAsk(turn: Entry[]): { turn: Entry[]; asking: Entry[] } {
+  const answered = new Set(turn.flatMap(({ message }) => (message?.role === "toolResult" ? [message.toolCallId] : [])));
+  const rest: Entry[] = [];
+  const asking: Entry[] = [];
+  for (const entry of turn) {
+    const content = entry.message?.role === "assistant" ? entry.message.content : undefined;
+    const calls: unknown[] = [];
+    const others: unknown[] = [];
+    for (const block of content ?? []) {
+      const { type, name, id } = block as { type?: string; name?: string; id?: string };
+      if (type === "toolCall" && name === "ask" && !answered.has(id)) calls.push({ ...(block as object), id: `ask:${id}` });
+      else others.push(block);
+    }
+    if (!calls.length) {
+      rest.push(entry);
+      continue;
+    }
+    if (others.length) rest.push({ ...entry, message: { ...entry.message, content: others } });
+    const message = { ...entry.message, content: calls, stopReason: "toolUse" };
+    asking.push({ ...entry, id: `ask:${entry.id}`, message });
+  }
+  return { turn: rest, asking };
 }
 
 /** The parts of omp's `AgentSession` used here. */
@@ -283,8 +312,11 @@ export default function webchatTerminal(omp: Api): void {
 
   const environment = () => staticEnvironment(currentTheme(), { now: Date.now(), reduceMotion: true, spinnerInterval: 0, hyperlinks: false });
 
-  /** One turn of the transcript, through the history replay and block presenters omp's terminal uses. */
-  const replay = (ui: Frame, current: Session, state: Target, entries: unknown[], live: boolean): Replay => {
+  /**
+   * One turn of the transcript, through the history replay and block presenters omp's terminal uses.
+   * `asking` draws calls that wait on the user: opened out, and neither run nor sealed.
+   */
+  const replay = (ui: Frame, current: Session, state: Target, entries: unknown[], live: boolean, asking = false): Replay => {
     const helpers = new UiHelpers({});
     const display = {
       toolOutputExpanded: signal(false),
@@ -341,7 +373,8 @@ export default function webchatTerminal(omp: Api): void {
       entries,
       false,
     );
-    if (live) {
+    if (asking) replica.expanded.set(true);
+    else if (live) {
       // The calls still running, with the output they have so far.
       const updates = current.activeToolExecutionUpdates();
       for (const [id, card] of pending) {
@@ -478,6 +511,8 @@ export default function webchatTerminal(omp: Api): void {
     /** The turns to show, newest first, and those replayed for this paint. */
     const shown: { id: string; known: Turn }[] = [];
     const fresh: { view: Replay; known: Turn }[] = [];
+    /** The waiting form, drawn under the turn that asks it. */
+    let asked: Turn | undefined;
     let rowCount = 0;
     let index = turns.length - 1;
     try {
@@ -488,10 +523,16 @@ export default function webchatTerminal(omp: Api): void {
         const sig = `${columns}:${turn.length}:${turn[turn.length - 1]!.id}:${jobs}`;
         let known = live ? undefined : drawn.get(id);
         if (known?.sig !== sig) {
-          const view = replay(ui, current, state, turn, live);
+          const split = live ? splitAsk(turn) : undefined;
+          const view = replay(ui, current, state, split?.turn ?? turn, live);
           known = { sig, rows: view.paint() };
           fresh.push({ view, known });
           if (!live) drawn.set(id, known);
+          if (split?.asking.length) {
+            const form = replay(ui, current, state, split.asking, true, true);
+            asked = { sig, rows: form.paint() };
+            fresh.push({ view: form, known: asked });
+          }
         }
         shown.push({ id, known });
         rowCount += known.rows.length;
@@ -524,7 +565,9 @@ export default function webchatTerminal(omp: Api): void {
     const welcome = state.agent ? undefined : ui.frame.welcomeBlock;
     if (index >= 0) parts.push({ id: "earlier", text: `\x1b[2m … ${index + 1} earlier turns not shown\x1b[0m` });
     else if (welcome) parts.push({ id: "welcome", text: renderBlock(welcome.node, columns, { env: environment() }).rows.join("\n") });
-    parts.push(...history, { id: "dock", text: dock(ui, current, state).join("\n") });
+    parts.push(...history);
+    if (asked) parts.push({ id: "ask", text: ["", ...asked.rows].join("\n") });
+    parts.push({ id: "dock", text: dock(ui, current, state).join("\n") });
     return parts;
   };
 

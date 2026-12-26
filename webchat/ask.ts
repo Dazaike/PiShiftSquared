@@ -29,6 +29,12 @@ const ATTRIBUTE = /([^\s"'=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?
 const VOID_TAGS = new Set(["input", "img", "br", "hr", "meta", "link", "source"]);
 const CONTROL_TAGS = new Set(["input", "select", "textarea"]);
 const CAPTION_TAGS = new Set(["p", "label", "legend", "h1", "h2", "h3", "h4", "h5", "h6"]);
+const INLINE_TAGS = new Set(["a", "b", "br", "code", "em", "i", "kbd", "mark", "small", "span", "strong", "sub", "sup", "u"]);
+const BLOCK_TAGS = new Set(["ul", "ol", "pre", "table"]);
+/** Elements that only group others: their content is read piece by piece. */
+const CONTAINER_TAGS = new Set(["form", "fieldset", "div", "section", "article", "header", "footer", "main", "blockquote", "booldeck", "details", "figure"]);
+const SKIPPED_TAGS = new Set(["script", "style", "button", "option"]);
+const ESCAPED = /[\\`*_\[\]<>#|~]/g;
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 
 function decode(text: string): string {
@@ -98,18 +104,137 @@ function ancestor(element: Element, tag: string): Element | null {
   return current;
 }
 
+/** A stretch of the form's text: as read, and as markdown. */
+interface Piece {
+  /** The element it renders, so a field's caption is not repeated. */
+  element?: Element;
+  plain: string;
+  markdown: string;
+}
+
+/** The text of `element` exactly as written. */
+function rawText(element: Element): string {
+  return element.children.map((child) => (typeof child === "string" ? child : child.tag === "br" ? "\n" : rawText(child))).join("");
+}
+
+/** A backtick fence longer than any run of backticks in `text`. */
+function fence(text: string, shortest: number): string {
+  return "`".repeat(Math.max(shortest, ...(text.match(/`+/g) ?? []).map((run) => run.length + 1)));
+}
+
+/** `nodes` as running text, controls left out, spacing not yet tidied. */
+function inlineText(nodes: (Element | string)[]): { plain: string; markdown: string } {
+  let plain = "";
+  let markdown = "";
+  for (const node of nodes) {
+    if (typeof node === "string") {
+      const text = node.replace(/\s+/g, " ");
+      plain += text;
+      markdown += text.replace(ESCAPED, "\\$&");
+    } else if (node.tag === "br") {
+      plain += "\n";
+      markdown += "\\\n";
+    } else if (node.tag === "img" || node.tag === "svg") {
+      const title = node.children.find((child): child is Element => typeof child !== "string" && child.tag === "title");
+      const alt = node.tag === "img" ? node.attrs.alt : title && rawText(title).trim();
+      const text = alt ? `(picture: ${alt})` : "(picture)";
+      plain += text;
+      markdown += `*${text.replace(ESCAPED, "\\$&")}*`;
+    } else if (node.tag === "code" || node.tag === "kbd") {
+      const code = rawText(node).replace(/\s+/g, " ");
+      const ticks = fence(code, 1);
+      const pad = code.startsWith("`") || code.endsWith("`") ? " " : "";
+      plain += code;
+      markdown += code && `${ticks}${pad}${code}${pad}${ticks}`;
+    } else if (!CONTROL_TAGS.has(node.tag) && !SKIPPED_TAGS.has(node.tag)) {
+      const inner = inlineText(node.children);
+      const mark = node.tag === "b" || node.tag === "strong" ? "**" : node.tag === "em" || node.tag === "i" ? "*" : "";
+      const href = node.tag === "a" ? node.attrs.href?.replace(/[ ()]/g, (c) => (c === " " ? "%20" : c === "(" ? "%28" : "%29")) : undefined;
+      const [, lead, core, tail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(inner.markdown)!;
+      const marked = !core ? inner.markdown : href ? `${lead}[${core}](${href})${tail}` : `${lead}${mark}${core}${mark}${tail}`;
+      const gap = INLINE_TAGS.has(node.tag) ? "" : " ";
+      plain += gap + inner.plain + gap;
+      markdown += gap + marked + gap;
+    }
+  }
+  return { plain, markdown };
+}
+
+function inline(nodes: (Element | string)[]): { plain: string; markdown: string } {
+  const tidy = (text: string) =>
+    text
+      .replace(/ {2,}/g, " ")
+      .replace(/ *(\\?\n) */g, "$1")
+      .replace(/^(?:\s|\\\n)+|(?:\s|\\\n)+$/g, "");
+  const { plain, markdown } = inlineText(nodes);
+  // A line that only looks like a list item stays text.
+  return { plain: tidy(plain), markdown: tidy(markdown).replace(/^([-+])(?=\s)/gm, "\\$1").replace(/^(\d+)([.)])(?=\s)/gm, "$1\\$2") };
+}
+
+function list(element: Element): string {
+  let number = Number(element.attrs.start ?? 1);
+  const lines: string[] = [];
+  const nest = (child: Element) => lines.push(block(child).markdown.replace(/^/gm, "   "));
+  for (const item of element.children) {
+    if (typeof item === "string") continue;
+    if (item.tag !== "li") {
+      nest(item);
+      continue;
+    }
+    const nested = item.children.filter((child): child is Element => typeof child !== "string" && BLOCK_TAGS.has(child.tag));
+    const text = inline(item.children.filter((child) => !nested.includes(child as Element))).markdown;
+    lines.push((element.tag === "ol" ? `${number++}. ` : "- ") + text.replace(/\n/g, "\n   "));
+    nested.forEach(nest);
+  }
+  return lines.join("\n");
+}
+
+function table(element: Element): string {
+  const rows: string[][] = [];
+  let caption = "";
+  walk(element, (child) => {
+    if (child.tag === "caption") caption = inline(child.children).markdown;
+    if (child.tag !== "tr") return;
+    rows.push(
+      child.children
+        .filter((cell): cell is Element => typeof cell !== "string" && (cell.tag === "th" || cell.tag === "td"))
+        .map((cell) => inline(cell.children).markdown.replace(/\\?\n/g, " ").replace(/(?<!\\)\|/g, "\\|")),
+    );
+  });
+  if (!rows.length) return caption;
+  const width = Math.max(...rows.map((row) => row.length));
+  const line = (row: string[]) => `| ${Array.from({ length: width }, (_, column) => row[column] ?? "").join(" | ")} |`;
+  const [head, ...body] = rows;
+  const lines = [line(head!), `|${" --- |".repeat(width)}`, ...body.map(line)].join("\n");
+  return caption ? `${caption}\n\n${lines}` : lines;
+}
+
+/** An element that holds no control, as one paragraph, list, table or code block. */
+function block(element: Element): Piece {
+  const whole = (markdown: string): Piece => ({ element, plain: markdown, markdown });
+  if (element.tag === "ul" || element.tag === "ol") return whole(list(element));
+  if (element.tag === "table") return whole(table(element));
+  if (element.tag === "pre") {
+    const code = element.children.find((child): child is Element => typeof child !== "string" && child.tag === "code");
+    const language = /(?:^|\s)(?:language-(\S+)|(mermaid)(?!\S))/.exec(`${element.attrs.class ?? ""} ${code?.attrs.class ?? ""}`);
+    const text = rawText(element).replace(/^\r?\n/, "").replace(/\s+$/, "");
+    const ticks = fence(text, 3);
+    return whole(`${ticks}${language?.[1] ?? language?.[2] ?? ""}\n${text}\n${ticks}`);
+  }
+  const { plain, markdown } = inline(element.tag === "img" || element.tag === "svg" ? [element] : element.children);
+  return { element, plain, markdown: /^h[1-6]$/.test(element.tag) && markdown ? `**${markdown}**` : markdown };
+}
+
 /** Nearest earlier caption that does not itself wrap a control. */
-function precedingCaption(element: Element): string {
+function precedingCaption(element: Element): Element | undefined {
   for (let node = element; node.parent; node = node.parent) {
     const siblings = node.parent.children;
     for (let index = siblings.indexOf(node) - 1; index >= 0; index--) {
       const sibling = siblings[index]!;
       if (typeof sibling === "string" || !CAPTION_TAGS.has(sibling.tag) || hasControl(sibling)) continue;
-      const text = textContent(sibling);
-      if (text) return text;
+      if (textContent(sibling)) return sibling;
     }
   }
-  return "";
 }
 
 interface Control {
@@ -117,27 +242,29 @@ interface Control {
   kind: "radio" | "checkbox" | "select" | "number" | "text";
 }
 
+/** A field to be: its controls (or its card), and the text that stands before it. */
+interface Slot {
+  name: string;
+  controls: Control[];
+  before: Piece[];
+  card?: Element;
+}
+
 export function parseAskForm(html: string): AskForm {
   const root = parseHtml(html);
-  const labelsById = new Map<string, string>();
+  const labelsById = new Map<string, Element>();
   walk(root, (element) => {
-    if (element.tag === "label" && element.attrs.for) labelsById.set(element.attrs.for, textContent(element));
+    if (element.tag === "label" && element.attrs.for) labelsById.set(element.attrs.for, element);
   });
 
   const form: AskForm = { fields: [], checkboxValues: new Map(), hidden: {} };
-  const groups = new Map<string, Control[]>();
-  const order: (string | FormField)[] = [];
+  const slots: Slot[] = [];
+  const named = new Map<string, Slot>();
+  /** The text read since the last field began. */
+  const pending: Piece[] = [];
+  let latest: Slot | undefined;
 
-  walk(root, (element) => {
-    if (element.tag === "card" && element.attrs.name) {
-      let caption: Element | undefined;
-      walk(element, (child) => {
-        if (!caption && CAPTION_TAGS.has(child.tag)) caption = child;
-      });
-      order.push({ key: element.attrs.name, type: "boolean", title: textContent(caption ?? element) });
-      return;
-    }
-    if (!CONTROL_TAGS.has(element.tag)) return;
+  const control = (element: Element): void => {
     const name = element.attrs.name;
     if (!name) return;
     const type = element.tag === "input" ? (element.attrs.type ?? "text").toLowerCase() : element.tag;
@@ -152,43 +279,89 @@ export function parseAskForm(html: string): AskForm {
         : type === "number" || type === "range"
           ? "number"
           : "text";
-    let group = groups.get(name);
-    if (!group) {
-      group = [];
-      groups.set(name, group);
-      order.push(name);
+    let slot = named.get(name);
+    if (!slot) {
+      slot = latest = { name, controls: [], before: pending.splice(0) };
+      named.set(name, slot);
+      slots.push(slot);
+    } else if (slot === latest) slot.before.push(...pending.splice(0));
+    slot.controls.push({ element, kind });
+  };
+
+  /** Reads `element`'s content in order, into fields and the text between them. */
+  const read = (element: Element): void => {
+    let run: (Element | string)[] = [];
+    const flush = () => {
+      const piece = inline(run);
+      run = [];
+      if (piece.plain) pending.push(piece);
+    };
+    for (const child of element.children) {
+      if (typeof child === "string" || (INLINE_TAGS.has(child.tag) && !hasControl(child))) {
+        run.push(child);
+        continue;
+      }
+      flush();
+      if (SKIPPED_TAGS.has(child.tag)) continue;
+      if (CONTROL_TAGS.has(child.tag)) control(child);
+      else if (child.tag === "card" && child.attrs.name) {
+        read(child);
+        latest = { name: child.attrs.name, controls: [], before: pending.splice(0), card: child };
+        slots.push(latest);
+      } else if (child.tag === "label" && hasControl(child)) {
+        walk(child, (inner) => {
+          if (CONTROL_TAGS.has(inner.tag)) control(inner);
+        });
+      } else if (CONTAINER_TAGS.has(child.tag) || hasControl(child)) read(child);
+      else pending.push(block(child));
     }
-    group.push({ element, kind });
-  });
+    flush();
+  };
+  read(root);
 
   const optionLabel = (element: Element): string => {
     const wrapping = ancestor(element, "label");
-    return (
-      (wrapping && textContent(wrapping)) ||
-      (element.attrs.id && labelsById.get(element.attrs.id)) ||
-      element.attrs.value ||
-      "on"
-    );
+    const labelled = element.attrs.id ? labelsById.get(element.attrs.id) : undefined;
+    return (wrapping && textContent(wrapping)) || (labelled && textContent(labelled)) || element.attrs.value || "on";
   };
 
-  for (const entry of order) {
-    if (typeof entry !== "string") {
-      form.fields.push(entry);
+  /** Titles the field and gives it every piece of text that belongs to it. */
+  const describe = (field: FormField, slot: Slot, source: Element | undefined): void => {
+    const question = source && block(source);
+    const title = (question?.plain ?? "").replace(/\\?\n/g, " ");
+    if (title) field.title = title;
+    const parts = slot.card ? [...slot.before] : slot.before.filter((piece) => piece.element !== source);
+    if (question && !slot.card) parts.push(question);
+    if (slot === latest) parts.push(...pending);
+    const written = parts.filter((piece) => piece.plain);
+    if (!written.length) return;
+    // One line is drawn as it is; anything longer is drawn as markdown.
+    const only = written.length === 1 && !written[0]!.plain.includes("\n") ? written[0] : undefined;
+    field.description = only ? only.plain : written.map((piece) => piece.markdown).join("\n\n");
+  };
+
+  for (const slot of slots) {
+    if (slot.card) {
+      let caption: Element | undefined;
+      walk(slot.card, (child) => {
+        if (!caption && CAPTION_TAGS.has(child.tag)) caption = child;
+      });
+      const field: FormField = { key: slot.name, type: "boolean", title: slot.name };
+      describe(field, slot, caption ?? slot.card);
+      form.fields.push(field);
       continue;
     }
-    const group = groups.get(entry)!;
+    const { name, controls: group } = slot;
     const { element, kind } = group[0]!;
     const isChoiceGroup = kind === "radio" || (kind === "checkbox" && group.length > 1);
     const fieldset = ancestor(element, "fieldset");
     const legend = fieldset?.children.find((child): child is Element => typeof child !== "string" && child.tag === "legend");
-    const wrapping = isChoiceGroup ? null : ancestor(element, "label");
-    const description =
-      (legend && textContent(legend)) ||
-      (wrapping && textContent(wrapping)) ||
-      (!isChoiceGroup && element.attrs.id && labelsById.get(element.attrs.id)) ||
-      precedingCaption(element);
-    const field: FormField = { key: entry, type: "string", title: entry };
-    if (description) field.description = description;
+    const captions = isChoiceGroup
+      ? [legend]
+      : [ancestor(element, "label"), element.attrs.id ? labelsById.get(element.attrs.id) : undefined, legend];
+    const source = captions.find((caption): caption is Element => !!caption && textContent(caption) !== "") ?? precedingCaption(element);
+    const field: FormField = { key: name, type: "string", title: name };
+    describe(field, slot, source);
     if (group.some((control) => "required" in control.element.attrs)) field.required = true;
 
     if (kind === "radio" || (kind === "checkbox" && group.length > 1)) {
@@ -204,7 +377,7 @@ export function parseAskForm(html: string): AskForm {
       } else if (checked.length) field.default = checked[0]!.element.attrs.value ?? "on";
     } else if (kind === "checkbox") {
       field.type = "boolean";
-      form.checkboxValues.set(entry, element.attrs.value ?? "on");
+      form.checkboxValues.set(name, element.attrs.value ?? "on");
       if ("checked" in element.attrs) field.default = true;
     } else if (kind === "select") {
       const options: FormOption[] = [];
@@ -258,7 +431,7 @@ export function toFormData(form: AskForm, answer: FormAnswer): Record<string, st
 export function toQuestions(form: AskForm): Question[] {
   return form.fields.map((field) => {
     const question: Question = {
-      question: field.description ?? field.title ?? field.key,
+      question: field.title ?? field.key,
       header: field.title ?? field.key,
       options:
         field.options?.map((option) => ({ label: option.label })) ??

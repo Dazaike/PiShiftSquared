@@ -40,13 +40,14 @@ pub(super) fn max_dock_h<S: DockHost>(s: &S) -> Option<f32> {
     s.dock_pane_h().map(|h| (h - PANE_GAP).max(MIN_H))
 }
 
-/// Hidden-bar details scroller (`question-prompt.css:77-85`).
-pub(super) fn details_scroll(tab: usize, max: Option<f32>, outer: El, inner: El) -> El {
-    let d = crate::scroller::scroller(format!("q-details-{tab}")).hidden(outer, inner);
-    match max {
-        Some(m) => d.max_h(((m - 120.0) * 0.45).max(48.0)),
-        None => d,
-    }
+/// Scroller of the question's text. Its bar stays visible while the text overflows
+/// (Desktop hides it, `question-prompt.css:77-85`), so a long question does not look cut off.
+pub(super) fn details_scroll<S: 'static>(p: &Pal, tab: usize, max: Option<f32>, outer: El, inner: El) -> El {
+    let outer = match max {
+        Some(m) => outer.max_h(((m - 120.0) * 0.6).max(48.0)),
+        None => outer,
+    };
+    crate::scroller::scroller(format!("q-details-{tab}")).always_visible().build::<S>(p, outer, inner)
 }
 
 pub(super) fn prompt_text(p: &Pal, prompt: &str, max_lines: Option<usize>) -> El {

@@ -23,7 +23,7 @@ pub(super) fn prompt_has_markdown(minimized: bool, text_of: &str) -> bool {
 }
 
 #[inline(never)]
-pub(super) fn build_details(
+pub(super) fn build_details<S: 'static>(
     p: &Pal,
     tab: usize,
     max: Option<f32>,
@@ -34,7 +34,8 @@ pub(super) fn build_details(
 ) -> El {
     let question = markdown_el.unwrap_or_else(|| prompt_text(p, text_of, minimized.then_some(2)));
     let prob = problem.map(|err| problem_alert(p, err));
-    details_scroll(
+    details_scroll::<S>(
+        p,
         tab,
         max,
         col().w_full().shrink().min_h(0.0).pt(6.0).gap(4.0),

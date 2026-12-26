@@ -60,7 +60,8 @@ pub fn face<S: DockHost>(s: &S, p: &Pal, f: &Form, bound: std::rc::Rc<BoundReque
     let active = active_option_ops(s, f, tab, n, editing_here);
     let header_tint = composer_fold::header_tint(s, &f.id, live);
 
-    let text_of = field_prompt(field);
+    // Folded, the two lines that show are the question itself, not the top of its longer text.
+    let text_of = if minimized && !field.title.is_empty() { field.title.as_str() } else { field_prompt(field) };
     let markdown_el = prompt_has_markdown(minimized, text_of).then(|| {
         readable(
             p,
@@ -76,7 +77,7 @@ pub fn face<S: DockHost>(s: &S, p: &Pal, f: &Form, bound: std::rc::Rc<BoundReque
         .then(|| s.dock().state.for_form(&f.id).and_then(|a| a.checked))
         .flatten();
     let prob = (checked == Some(tab)).then(|| problem(s, f, tab)).flatten();
-    let details = build_details(p, tab, max, text_of, minimized, markdown_el, prob);
+    let details = build_details::<S>(p, tab, max, text_of, minimized, markdown_el, prob);
     let header = composer_fold::header(s, p, f, &bound, tab, details, minimized, live);
 
     let (first_has_desc, options) = if !minimized && n > 0 {
