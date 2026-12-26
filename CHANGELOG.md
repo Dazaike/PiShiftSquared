@@ -1,5 +1,10 @@
 # Changelog
 
+## [v2.0.4] - 2026-12-25
+
+### Fixed
+- A question from omp shows all of its text in the question box and in the Terminal panel, not only the last line above the answers. A long one shows a scrollbar. (`9b24db3`)
+
 ## [v2.0.3] - 2026-12-25
 
 ### Added
