@@ -36,6 +36,10 @@ impl SessionMenuHost for App {
         crate::surfaces::tab_actions::lines(self, id)
     }
 
+    fn handoff_session(&mut self, server: &ServerKey, id: &str) {
+        crate::surfaces::handoff::start(self, server, id, None);
+    }
+
     fn restart_session(&mut self, server: &ServerKey, id: &str, elevated: Option<bool>) {
         crate::surfaces::tab_actions::restart(self, server, id, elevated);
     }
@@ -226,11 +230,25 @@ impl SessionMenuHost for App {
             lead.extend(out);
             out = lead;
         }
+        // Another chat's tab can open in the side panel of the one shown.
+        if let Some(t) = self.tab(uid)
+            && !t.is_draft()
+            && self.active_session_id().is_some_and(|shown| shown != t.id)
+        {
+            out.push(crate::session_menu::Line::Extra(crate::popup::Item::new("side-chat", "Open in Side Chat")));
+        }
         out.extend(snooze);
         out
     }
 
     fn run_tab_menu_extra(&mut self, uid: &str, menu_id: &str, tx: &mut Tx) -> bool {
+        if menu_id == "side-chat" {
+            let target = self.tab(uid).map(|t| t.id.clone());
+            if let (Some(target), Some(shown)) = (target, self.active_session_id().map(str::to_owned)) {
+                crate::plugin_host::bridge::requests::panels::show_plugin_tab(self, &shown, "sidechat", Some(&target));
+            }
+            return true;
+        }
         if crate::tabs::snooze::run_menu(self, uid, menu_id, tx) {
             return true;
         }

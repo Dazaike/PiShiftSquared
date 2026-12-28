@@ -1,5 +1,7 @@
 ﻿# Opens PiShift² (with -Dev, the development build): starts the bridge if nothing serves it yet, runs the app against
 # it, and once the app closes has the bridge it started stop everything its agents run, and itself.
+# -Dev has a bridge of its own (port, state and log), so it runs beside the installed app. Both see the same omp
+# chats: don't use one chat in both at once.
 param([switch]$Dev)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
@@ -10,6 +12,22 @@ $log = Join-Path $env:LOCALAPPDATA 'PiShiftSquared\bridge.log'
 $state = Join-Path $env:USERPROFILE '.omp\PiShiftSquared\state.json'
 $port = 4114
 
+$bridgeArgs = @('run', 'webchat/server.ts', '--no-open', '--no-project')
+if ($Dev) {
+  $port = 4115
+  $log = Join-Path $env:LOCALAPPDATA 'PiShiftSquared\bridge-dev.log'
+  $installed = Split-Path $state
+  $state = Join-Path $installed 'dev\state.json'
+  # Starts from the installed app's, so deleted and archived chats and project names carry over.
+  if (-not (Test-Path $state)) {
+    New-Item -ItemType Directory -Force (Split-Path $state) | Out-Null
+    foreach ($name in 'state.json', 'projects.json') {
+      $from = Join-Path $installed $name
+      if (Test-Path $from) { Copy-Item $from (Split-Path $state) }
+    }
+  }
+  $bridgeArgs += '--port', $port, '--state', "`"$state`""
+}
 $appArgs = @('--live', '--server', "http://127.0.0.1:$port")
 New-Item -ItemType Directory -Force (Split-Path $log) | Out-Null
 if ($Dev) {
@@ -39,7 +57,7 @@ if (-not (Test-Bridge)) {
   $bun = Join-Path $env:APPDATA 'npm\node_modules\bun\bin\bun.exe'
   if (-not (Test-Path $bun)) { $bun = (Get-Command bun.exe -ErrorAction SilentlyContinue).Source }
   if (-not $bun) { Stop-With 'Bun was not found, so the bridge to omp could not start.' }
-  $bridge = Start-Process $bun -ArgumentList 'run', 'webchat/server.ts', '--no-open', '--no-project' -WorkingDirectory $repo `
+  $bridge = Start-Process $bun -ArgumentList $bridgeArgs -WorkingDirectory $repo `
     -WindowStyle Hidden -RedirectStandardError $log -PassThru
   for ($i = 0; $i -lt 400 -and -not (Test-Bridge); $i++) {
     if ($bridge.HasExited) { break }

@@ -1,9 +1,11 @@
 pub mod add_selection;
+pub(crate) mod annotate;
 pub mod attachments;
 pub mod dictation;
 pub mod dropzone;
 pub mod free_limit;
 pub mod go_limit;
+pub(crate) mod image_chips;
 pub mod line_comments;
 pub mod location_missing;
 pub mod mentions;

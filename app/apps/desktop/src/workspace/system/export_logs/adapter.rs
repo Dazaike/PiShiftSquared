@@ -427,7 +427,7 @@ mod imp {
         s.insert("followUpBehavior".into(), st.follow_up.name().into());
         s.insert("transcriptMedia".into(), st.transcript_media().into());
         s.insert("timelineDetail".into(), st.timeline_detail.to_json());
-        s.insert("timelineWidth".into(), st.timeline_width.name().into());
+        s.insert("chatWidth".into(), st.chat_width.into());
         s.insert(
             "backgroundActivity".into(),
             st.background_activity.name().into(),

@@ -11,6 +11,7 @@ use opencode_kit::model::{CommentOrigin, FileComment, NoteComment, PromptComment
 use opencode_plugin_spec as spec;
 use rune::Tx;
 use rustc_hash::{FxHashMap, FxHashSet};
+use session_view::composer::ComposerHost as _;
 
 use crate::{App, Route};
 
@@ -112,6 +113,8 @@ pub struct GhostTextStore {
     route_key: String,
     entries: BTreeMap<String, GhostPhase>,
     has_text_observer: Cell<bool>,
+    /// omp's guess at the next message, by session ID (`session.prediction`).
+    predictions: FxHashMap<String, String>,
 }
 
 impl GhostTextStore {
@@ -182,6 +185,17 @@ impl GhostTextStore {
     pub fn version(&self) -> u64 {
         self.version
     }
+
+    /// Sets or withdraws a session's predicted next message.
+    pub fn set_prediction(&mut self, session: &str, text: Option<&str>) {
+        let changed = match text {
+            Some(text) => self.predictions.insert(session.to_owned(), text.to_owned()).as_deref() != Some(text),
+            None => self.predictions.remove(session).is_some(),
+        };
+        if changed {
+            self.version = self.version.wrapping_add(1);
+        }
+    }
 }
 
 /// Kernel-registered slot storing per-plugin inline composer ghost text.
@@ -222,13 +236,30 @@ pub fn reap_plugin(app: &mut App, plugin: &str, keep_vm: Option<u64>) {
     refresh_composer_text_observers(app);
 }
 
-/// Active ghost text for `ComposerHost::composer_ghost_text`.
+/// Active ghost text for `ComposerHost::composer_ghost_text`: a plugin's, else omp's prediction.
 pub fn active_ghost_text(app: &App) -> Option<(&str, &str)> {
+    plugin_ghost_text(app).or_else(|| visible_prediction(app).map(|text| (text, "suggestion")))
+}
+
+fn plugin_ghost_text(app: &App) -> Option<(&str, &str)> {
     let store = app.kernel.slots.get(&COMPOSER_GHOST);
     if !route_key_matches(app, &store.route_key) {
         return None;
     }
     store.active()
+}
+
+/// omp's predicted next message while the composer shows it: empty, idle, outside shell mode and
+/// with no plugin ghost text over it.
+pub fn visible_prediction(app: &App) -> Option<&str> {
+    let Route::Session { id, .. } = &*app.route else { return None };
+    let text = app.kernel.slots.get(&COMPOSER_GHOST).predictions.get(id.as_str())?;
+    let hidden = !app.composer.text.is_empty()
+        || app.composer.is_composing()
+        || app.composer_busy()
+        || app.composer_shell_mode()
+        || plugin_ghost_text(app).is_some();
+    (!hidden).then_some(text.as_str())
 }
 
 /// Version stamp for `composer_dock` memoization.

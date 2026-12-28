@@ -495,6 +495,10 @@ pub trait ComposerHost: TimelineHost {
     /// Shared surface for the first file card when a file-only draft goes to the queue.
     fn composer_queue_card_key(&self, _file: &str) -> Option<String> { None }
     fn composer_remove_attachment(&mut self, _identity: &str) {}
+    /// Whether image thumbnails offer the annotate button.
+    fn composer_can_annotate(&self) -> bool { false }
+    /// Opens the annotate editor on the attachment whose chip id is `_identity`.
+    fn composer_annotate_attachment(&mut self, _identity: &str, _tx: &mut Tx) {}
     fn composer_paste_attachment(&mut self, _attachment: Attachment) -> bool { false }
     /// Whether the currently selected model accepts inline image attachments.
     fn composer_accepts_images(&self) -> bool { true }

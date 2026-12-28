@@ -452,6 +452,12 @@ impl App {
     /// Sends a command prompt to the live session `id`, steered or queued while it works.
     /// Returns whether the write went out.
     fn post_command(&mut self, id: String, mut prompt: Prompt, alternate: bool) -> bool {
+        if prompt.command.as_deref() == Some("handoff") {
+            let server = crate::servers::runtime::active(self).clone();
+            let focus = (!prompt.text.trim().is_empty()).then(|| prompt.text.trim().to_owned());
+            crate::surfaces::handoff::start(self, &server, &id, focus);
+            return false;
+        }
         if self.busy(&id) {
             let queue = alternate != (self.settings.follow_up == crate::settings::FollowUp::Queue);
             prompt.delivery = Some(if queue { Delivery::Queue } else { Delivery::Steer });

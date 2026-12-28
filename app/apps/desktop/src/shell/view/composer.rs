@@ -128,18 +128,6 @@ fn resolve_retained_change(
     Some((editor.mount_token()?, submit_tok, sidebar_tok))
 }
 
-/// Inserts an inline `@<label>` mention for a pasted image attachment immediately after any
-/// active selection instead of replacing it, so pasting an image (via keyboard or context menu)
-/// preserves selected composer text.
-fn insert_pasted_image_mention(s: &mut App, key: &str) {
-    let pairs = composer_attachment_pairs(s);
-    let labels = crate::mentions::attachment_mention_labels(&pairs, &s.composer);
-    if let Some(label) = labels.get(key) {
-        let at = s.composer.range().1.min(s.composer.text.len());
-        crate::mentions::insert_attachment_mention(&mut s.composer, key, label, Some(at..at));
-    }
-}
-
 /// Checks whether `id` is currently editing a queued prompt without reading `&*app.route`.
 #[inline]
 pub(super) fn queue_editing_for_session(app: &App, id: &str) -> bool {
@@ -180,7 +168,8 @@ fn composer_attachment_pairs(app: &App) -> Vec<(String, String)> {
         .attach
         .files
         .iter()
-        .map(|f| (opencode_kit::prompt::inline_attachment_key(f), f.name.clone()))
+        .map(opencode_kit::prompt::inline_attachment_key)
+        .zip(crate::session::composer::image_chips::names(&app.composer_ext.attach.files))
         .chain(app.composer_ext.attach.paths.iter().map(|p| (opencode_kit::prompt::path_attachment_key(&p.path), p.name.clone())))
         .collect()
 }
@@ -370,6 +359,9 @@ impl ComposerHost for App {
         Some(self.kernel.slots.untracked(&crate::queue::QUEUE_OPS).next_card_key(file))
     }
     fn composer_remove_attachment(&mut self, id: &str) {
+        if crate::session::composer::image_chips::remove(self, id) {
+            return;
+        }
         let removed_keys: Vec<String> = self
             .composer_ext
             .attach
@@ -384,6 +376,12 @@ impl ComposerHost for App {
         }
         self.kernel.slots.get_mut(&crate::mentions::MENTIONS).invalidate_cache();
         self.suggest_edited();
+    }
+    fn composer_can_annotate(&self) -> bool {
+        true
+    }
+    fn composer_annotate_attachment(&mut self, id: &str, tx: &mut Tx) {
+        crate::session::composer::annotate::open(self, id, tx);
     }
     fn composer_accepts_images(&self) -> bool {
         !self.composer_ext.pickers.models_loaded() || self.attachment_input().image
@@ -425,7 +423,7 @@ impl ComposerHost for App {
         if should_mention
             && let Some(key) = att_key
         {
-            insert_pasted_image_mention(self, &key);
+            crate::session::composer::image_chips::add_chip(self, &key);
         }
         self.kernel.slots.get_mut(&crate::mentions::MENTIONS).invalidate_cache();
         self.suggest_edited();
@@ -458,12 +456,8 @@ impl ComposerHost for App {
                 .map(|p| opencode_kit::prompt::path_attachment_key(&p.path));
             self.attach_path(path);
             let added_image_key = if self.composer_ext.attach.files.len() > before_inline {
-                self.composer_ext
-                    .attach
-                    .files
-                    .last()
-                    .filter(|f| f.mime.starts_with("image/"))
-                    .map(opencode_kit::prompt::inline_attachment_key)
+                // Attaching it gave it its chip.
+                None
             } else if self.composer_ext.attach.paths.len() > before_paths {
                 self.composer_ext
                     .attach
@@ -487,7 +481,7 @@ impl ComposerHost for App {
             if normal
                 && let Some(key) = added_image_key
             {
-                insert_pasted_image_mention(self, &key);
+                crate::session::composer::image_chips::add_chip(self, &key);
             }
         }
         self.kernel.slots.get_mut(&crate::mentions::MENTIONS).invalidate_cache();
@@ -626,6 +620,7 @@ impl ComposerHost for App {
         // `FallbackText::apply` paste, field-menu undo/redo/paste plain, touch Return, and `!`
         // shell mode); instant commits such as suggestion toggles ignore `follow_edge`.
         tx.follow_edge();
+        let relinked = crate::session::composer::image_chips::edited(self);
         let before = composer_on_change_guards(self);
         crate::dictation::dismiss_error(self);
         crate::plugin_host::services::composer_state::on_composer_edit(self);
@@ -644,7 +639,8 @@ impl ComposerHost for App {
         }
         crate::quote::typed(self, tx);
         self.suggest_input(tx);
-        if !self.composer_docked_actions()
+        if !relinked
+            && !self.composer_docked_actions()
             && !self.settings_open()
             && composer_on_change_guards(self) == before
             && !self.kernel.slots.untracked(&crate::suggestions::SUGGEST).state.is_open()

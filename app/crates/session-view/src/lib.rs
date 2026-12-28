@@ -432,6 +432,15 @@ pub trait TimelineHost: Sized + 'static {
     fn changed_file_actions(&self, _p: &palette::Pal, _session: &str, _file: ChangedFile, _row: &str) -> Option<El> {
         None
     }
+    /// Keep and Undo for one change of a run's diff (`file`'s `patch`), under it in Changed files.
+    fn change_actions(&self, _p: &palette::Pal, _session: &str, _file: &str, _patch: &str) -> Option<El> {
+        None
+    }
+    /// Whether `session` runs a turn, which [`Self::change_actions`] shows: the Changed files row
+    /// repaints when it flips.
+    fn session_busy(&self, _session: &str) -> bool {
+        false
+    }
     /// Included in a tool row's memo key: what [`Self::tool_row_action`] shows for call `id` can
     /// change without the call changing.
     fn tool_row_action_version(&self, _id: &str) -> u64 {

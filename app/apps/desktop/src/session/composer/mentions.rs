@@ -261,7 +261,7 @@ impl MentionsHost for App {
     fn mention_attachments(&self) -> Vec<AttachedItem> {
         let attach = &self.composer_ext.attach;
         let mut out = Vec::with_capacity(attach.files.len() + attach.paths.len());
-        for f in &attach.files {
+        for (f, filename) in attach.files.iter().zip(crate::session::composer::image_chips::names(&attach.files)) {
             let preview = attach
                 .store
                 .image_sized(f, 32.0)
@@ -269,7 +269,7 @@ impl MentionsHost for App {
                 .map(|img| img.pixels().clone());
             out.push(AttachedItem {
                 id: opencode_kit::prompt::inline_attachment_key(f),
-                filename: f.name.clone(),
+                filename,
                 detail: String::new(),
                 mime: f.mime.clone(),
                 preview,

@@ -1,6 +1,7 @@
 //! Media on attachments: `media:` ref fetches on a worker thread, scaled thumbnail handles, and
 //! a byte-budgeted LRU cache behind a transcript's thumbnails.
 
+pub mod annotate;
 pub mod bento;
 mod budget;
 mod budgets;

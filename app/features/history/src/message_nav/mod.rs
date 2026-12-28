@@ -387,7 +387,7 @@ pub(crate) fn has_prompt(host: &dyn MessageNavHost, sid: &str, prompt: &str) -> 
 /// step lands on (its images over its bubble, else the bubble), memoized per projection and
 /// transcript structural revision without building the row-to-turn map. Steers still waiting
 /// aren't prompts yet.
-pub(crate) fn prompt_list(host: &dyn MessageNavHost, sid: &str) -> Rc<[(String, String)]> {
+pub fn prompt_list(host: &dyn MessageNavHost, sid: &str) -> Rc<[(String, String)]> {
     let Some(t) = host.transcript(sid) else { return Rc::from([]) };
     let Some(rows) = host.timeline_rows(sid) else { return Rc::from([]) };
     let msg_len = t.messages.len();

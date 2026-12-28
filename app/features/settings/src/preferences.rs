@@ -8,14 +8,16 @@
 
 use std::borrow::Cow;
 
-use opencode_ui::palette::Pal;
+use opencode_ui::palette::{Pal, kit};
 use opencode_ui::popup::PopupHost;
-use rune::{El, Tx};
+use rune::{El, TextStyle, Tx, row, text};
 
 use crate::Settings;
 use crate::host::SettingsHost;
 use crate::pages::{self, Page};
 use crate::prefs::Choice;
+
+const VALUE: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0).features("\"tnum\"");
 
 /// Built-in Settings page hosting a static [`PreferenceRow`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -167,11 +169,22 @@ impl ChoiceControl {
 
 }
 
+/// A whole-number slider routed through [`crate::change_settings`], read in points.
+#[derive(Clone, Copy)]
+pub struct SliderControl {
+    pub get: fn(&Settings) -> u16,
+    pub set: fn(&mut Settings, u16),
+    pub min: u16,
+    pub max: u16,
+    pub step: u16,
+}
+
 /// Typed UI control attached to a [`PreferenceRow`].
 #[derive(Clone, Copy)]
 pub enum PreferenceControl {
     Switch(SwitchControl),
     Choice(ChoiceControl),
+    Slider(SliderControl),
 }
 
 /// Single-source static metadata for a Settings switch or choice row.
@@ -291,6 +304,11 @@ impl PreferenceRow {
         set: ChoiceWrite,
     ) -> Self {
         Self::new(page, key, title, description, PreferenceControl::Choice(ChoiceControl { options, current, set, preview: None }))
+    }
+
+    /// A slider row.
+    pub const fn slider(page: PreferencePage, key: PreferenceKey, title: opencode_i18n::Key, description: opencode_i18n::Key, control: SliderControl) -> Self {
+        Self::new(page, key, title, RowDescription::Static(description), PreferenceControl::Slider(control))
     }
 
     pub const fn section(mut self, section: opencode_i18n::Key) -> Self {
@@ -438,8 +456,32 @@ pub(crate) fn render_row<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, 
             }
         }
         PreferenceControl::Choice(ch) => pages::select_choice(s, p, row.key.control, title, &ch),
+        PreferenceControl::Slider(sl) => slider::<H>(s, p, row.key.control, title, sl),
     };
     (row.key.target, crate::setting(p, row.key.target, title, &description, control))
+}
+
+fn slider<H: SettingsHost + 'static>(s: &H, p: &Pal, key: &str, label: &str, sl: SliderControl) -> El {
+    let value = (sl.get)(s.settings());
+    let slider = rune_kit::Slider::new(key, f32::from(value))
+        .range(f32::from(sl.min)..=f32::from(sl.max))
+        .step(f32::from(sl.step))
+        .label(label)
+        .hide_label()
+        .width(200.0)
+        .on_change_tx(move |host: &mut H, v: f32, _, tx: &mut Tx| {
+            let v = v.round() as u16;
+            if (sl.get)(host.settings()) != v {
+                tx.instant();
+                crate::change_settings(host, |x| (sl.set)(x, v));
+            }
+        })
+        .build(&kit(p));
+    row()
+        .gap(8.0)
+        .center_y()
+        .child(slider)
+        .child(text(format!("{value} px")).font(VALUE).color(p.muted))
 }
 
 /// Appends `row` to `out` when `row.is_visible(s)` holds.

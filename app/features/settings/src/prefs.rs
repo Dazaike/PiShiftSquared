@@ -123,21 +123,6 @@ choice! {
     ThinkingSlider { Wide => "wide", "pishift.settings.thinkingSlider.wide", Tall => "tall", "pishift.settings.thinkingSlider.tall" } default Wide
 }
 
-choice! {
-    /// The timeline's column (`general.timelineWidth`).
-    TimelineWidth { Focused => "focused", "settings.timeline.row.width.focused", Comfortable => "comfortable", "settings.timeline.row.width.comfortable", Wide => "wide", "settings.timeline.row.width.wide" } default Comfortable
-}
-
-impl TimelineWidth {
-    pub fn width(self) -> opencode_ui::style::Width {
-        match self {
-            TimelineWidth::Focused => opencode_ui::style::Width::Focused,
-            TimelineWidth::Comfortable => opencode_ui::style::Width::Comfortable,
-            TimelineWidth::Wide => opencode_ui::style::Width::Wide,
-        }
-    }
-}
-
 /// What a click on a file link in a reply does (Rune's own `fileLinks`; official always opens
 /// the viewer): open it in the side panel, or reveal it in the system file manager, worded as
 /// the location card's reveal (`fileManagerApp(os).actionLabel`). Never its default app

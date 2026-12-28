@@ -301,6 +301,18 @@ impl App {
         let sub_sid = self.active_session_id().map(str::to_owned);
         let sub_dir = self.composer_directory();
         let command = self.slash_command(&wire.text);
+        // omp's `/handoff` compacts in place; here it starts a new chat from a summary.
+        if let Some((name, focus)) = &command
+            && name == "handoff"
+        {
+            let Some(id) = sub_sid else {
+                return crate::status_toast::say(self, "Nothing to hand off yet", "Send a message first");
+            };
+            let server = crate::servers::runtime::active(self).clone();
+            let focus = focus.trim();
+            self.composer.clear();
+            return crate::surfaces::handoff::start(self, &server, &id, (!focus.is_empty()).then(|| focus.to_owned()));
+        }
         // Match official `packages/app/src/composer/submit.ts`: block live non-slash, non-shell
         // prompts when no available model is selected so the composer stays intact and no empty
         // session starts.

@@ -1,9 +1,11 @@
 pub mod automations;
 pub mod browser;
+pub(crate) mod changes;
 pub mod code_view;
 pub mod egg;
 pub mod files;
 pub mod glitch;
+pub(crate) mod handoff;
 pub mod mcp_apps;
 #[cfg(feature = "office")]
 pub mod office;

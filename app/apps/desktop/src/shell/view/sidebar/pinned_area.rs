@@ -686,7 +686,7 @@ fn open_pin_menu(s: &mut App, r: &PinRef, vertical: bool, press: rune::PointerPr
             Some("pin-up") => pin_drag::move_in_area(s, &server, &id, -1),
             Some("pin-down") => pin_drag::move_in_area(s, &server, &id, 1),
             Some("close") => pins::close(s, &pin, tx),
-            Some(action @ ("regenerate-title" | "restart" | "restart-admin" | "restart-user")) => crate::session_menu::run(s, &target, action, tx),
+            Some(action @ ("regenerate-title" | "handoff" | "restart" | "restart-admin" | "restart-user")) => crate::session_menu::run(s, &target, action, tx),
             Some(menu_id) => {
                 pins::run_menu(s, &server, &id, menu_id, tx);
             }

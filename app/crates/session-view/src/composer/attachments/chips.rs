@@ -10,8 +10,8 @@ use crate::images::{Fetched, Strip, identity, opens};
 use crate::palette::Pal;
 use crate::user_parts::{CARD_SUBTITLE, CARD_TITLE};
 
-/// Image and loading footprint (OpenCode 26f2522e60, `packages/app/src/composer/editor/editor.tsx`).
-const THUMB: (f32, f32) = (78.0, 52.0);
+/// Image and loading footprint: small, since its chip in the text shows the picture too.
+const THUMB: (f32, f32) = (44.0, 32.0);
 
 mod ops {
     use opencode_kit::model::Attachment;
@@ -19,7 +19,7 @@ mod ops {
     use rune::{El, Image};
     use rune_knobs::Knobs;
 
-    use super::{ComposerHost, Strip, opens, remove_button, with_alt_mention};
+    use super::{ComposerHost, Strip, annotate_button, opens, remove_button, with_alt_mention};
     use crate::TimelineHost;
     use crate::images::MediaStore;
     use crate::palette::Pal;
@@ -47,6 +47,8 @@ mod ops {
         fn with_alt_mention(&self, target: El, alt_held: bool, att_key: &str) -> El;
         fn open_image(&self, thumb: El, held: El, strip: Strip, img: Image) -> El;
         fn remove_btn(&self, p: &Pal, name: &str, w: f32, kind: RemoveKind) -> El;
+        /// The pencil on an image thumbnail; `None` where the host has no editor.
+        fn annotate_btn(&self, p: &Pal, id: &str) -> Option<El>;
     }
 
     const _: Option<&dyn ChipsOps> = None;
@@ -73,6 +75,13 @@ mod ops {
                 RemoveKind::Path(path) => s.composer_remove_path_attachment(path),
                 RemoveKind::Upload(id) => s.composer_cancel_upload(id),
             })
+        }
+        fn annotate_btn(&self, p: &Pal, id: &str) -> Option<El> {
+            if !<S as ComposerHost>::composer_can_annotate(self) {
+                return None;
+            }
+            let id = id.to_owned();
+            Some(annotate_button(p, move |s: &mut S, tx| s.composer_annotate_attachment(&id, tx)))
         }
     }
 }
@@ -120,6 +129,7 @@ fn chips_inner(s: &dyn ops::ChipsOps, p: &Pal) -> Option<El> {
         let att_key = opencode_kit::prompt::inline_attachment_key(f);
         let active = active_att.as_deref() == Some(att_key.as_str());
         let store = s.media_store();
+        let mut annotate = None;
         let (w, body) = match store.image_sized(f, 160.0) {
             Some(img) if !img.is_ready() => (THUMB.0, thumb_flight(att_epoch, &id)),
             Some(img) if img.error().is_none() => {
@@ -133,6 +143,7 @@ fn chips_inner(s: &dyn ops::ChipsOps, p: &Pal) -> Option<El> {
                     let held = el().key("held").size(THUMB.0, THUMB.1);
                     s.open_image(thumb, held, Strip::new(format!("composer:{id}"), std::sync::Arc::from([f.clone()]), 0), img)
                 };
+                annotate = s.annotate_btn(p, &id);
                 (THUMB.0, thumb_flight(att_epoch, &id).child(inner))
             }
             None if f.is_image() && store.fetched(f) == Some(Fetched::Loading) => (THUMB.0, thumb_flight(att_epoch, &id)),
@@ -143,7 +154,11 @@ fn chips_inner(s: &dyn ops::ChipsOps, p: &Pal) -> Option<El> {
             }
         };
         let remove = s.remove_btn(p, &f.name, w, ops::RemoveKind::Attachment(id.clone()));
-        r = r.child(attachment_chip(format!("chip-{id}"), active, active_att.is_some() && !active, chip_fade, focus_ring, body, remove));
+        let chip = attachment_chip(format!("chip-{id}"), active, active_att.is_some() && !active, chip_fade, focus_ring, body, remove);
+        r = r.child(match annotate {
+            Some(button) => chip.child(button),
+            None => chip,
+        });
     }
     for f in paths {
         let att_key = opencode_kit::prompt::path_attachment_key(&f.path);
@@ -243,6 +258,23 @@ pub fn remove_button<S: 'static>(
             on(s);
         })
         .child(icon(&ic::XMARK_SMALL, 12.0).color(p.icon_contrast))
+}
+
+/// The round button on an image thumbnail's lower corner that shows on hover.
+fn annotate_button<S: 'static>(p: &Pal, on: impl Fn(&mut S, &mut Tx) + 'static) -> El {
+    el().key("annotate")
+        .role("button")
+        .label_static(opencode_i18n::t!("pishift.annotate.button"))
+        .absolute(THUMB.0 - 18.0, THUMB.1 - 18.0)
+        .size(16.0, 16.0)
+        .radius(8.0)
+        .center()
+        .focus_default(p)
+        .fill(p.icon_muted)
+        .outline(1.0, 0.0, p.icon_contrast)
+        .group_opacity(if crate::style::hover_none() { 1.0 } else { 0.0 }, 1.0)
+        .on_press(on)
+        .child(icon(&ic::PENCIL_LINE, 10.0).color(p.icon_contrast))
 }
 
 fn thumb_flight(att_epoch: u64, id: &str) -> El {

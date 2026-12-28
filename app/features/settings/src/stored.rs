@@ -25,7 +25,7 @@ const SHARED: [(&str, &str, &str); 20] = [
     ("mobileTitlebarPosition", "general", "mobileTitlebarPosition"),
     ("followUpBehavior", "general", "followUpBehavior"),
     ("timelineDetail", "general", "timelineDetail"),
-    ("timelineWidth", "general", "timelineWidth"),
+    ("chatWidth", "general", "chatWidth"),
     ("backgroundActivity", "general", "backgroundActivity"),
     ("wrapCodeBlocks", "general", "wrapCodeBlocks"),
     ("newNavigation", "", "navigation"),
@@ -108,6 +108,10 @@ fn flat(mut rune: Value, v3: Option<&Value>, language: Option<&Value>) -> Value 
                 }
             }
         }
+    }
+    // Read so a profile from before the width slider keeps its column (`Settings::from_json`).
+    if let Some(old) = v3.and_then(|v| v.get("general")).and_then(|g| g.get("timelineWidth")) {
+        map.insert("timelineWidth".to_owned(), old.clone());
     }
     let needs_nav_seed = map
         .get("newNavigation")

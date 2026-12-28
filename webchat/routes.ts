@@ -2,6 +2,7 @@
 
 import { resolveTranscript } from "../src/main/transcript";
 import { readAgents } from "./agents";
+import { byFile, changeKey, runChanges, undoChange } from "./changes";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
@@ -24,7 +25,7 @@ import { iconKey, Icons, parseModels, pishiftModels, pishiftSettings, resolveEnt
 import { folderKey, VERSION, type SessionRecord, type Store } from "./store";
 import type { Updates } from "./updates";
 import { Usage } from "./usage";
-import type { AgentId, FormAnswer, Message, ModelRef, SessionInfo } from "./wire";
+import type { AgentId, FileDiff, FormAnswer, Message, ModelRef, SessionInfo } from "./wire";
 
 const CACHE_MS = 5000;
 const MAX_FILE_BYTES = 128 << 20;
@@ -538,7 +539,53 @@ export function createRoutes({ store, catalog, live, processes, shutdown, cwd, c
       const compacted = messages.findLastIndex((message) => message.type === "compaction");
       return { data: messages.slice(Math.max(0, compacted)) };
     }),
-    route("GET", "/api/session/:id/diff", () => ({ data: [] })),
+    // With `from`, the run's card: each hunk apart. Without, the Review tab: what still stands, by file.
+    route("GET", "/api/session/:id/diff", ({ params, query }) => {
+      const record = sessionRecord(params[0]!);
+      const from = query.get("from") ?? undefined;
+      const said = store.reviewed(store.root(record).id);
+      const hunks = runChanges(store, record, from);
+      if (from) return { data: hunks.map((hunk) => ({ ...hunk, review: said[changeKey(hunk)] })) };
+      return { data: byFile(hunks.filter((hunk) => said[changeKey(hunk)] !== "undone")) };
+    }),
+    route("POST", "/api/session/:id/changes", async ({ params, body }) => {
+      const current = chat(params[0]!);
+      const { record } = current;
+      const action = stringField(body, "action");
+      if (action !== "keep" && action !== "undo") throw invalid('"action" is "keep" or "undo"');
+      const file = stringField(body, "file");
+      const patch = stringField(body, "patch");
+      const key = changeKey({ file, patch } as FileDiff);
+      // Only what the chat's runs recorded: a client never says what to write.
+      const messages = store.visible(record);
+      const change = messages
+        .filter((_, index) => !index || messages[index - 1]!.type === "idle")
+        .flatMap((first) => runChanges(store, record, first.id))
+        .find((hunk) => hunk.file === file && hunk.patch === patch);
+      if (!change) throw new HttpError(404, "ChangeNotFoundError", "That change is no longer in this chat");
+      if (action === "keep") {
+        store.setReviewed(record.id, key, "kept");
+        return { data: { review: "kept", told: false } };
+      }
+      if (record.running) throw new HttpError(409, "SessionBusyError", "Wait for the turn to finish");
+      if (store.reviewed(record.id)[key] === "undone") return { data: { review: "undone", told: true } };
+      try {
+        await undoChange(record.directory, change);
+      } catch (error) {
+        throw new HttpError(409, "UndoError", error instanceof Error ? error.message : String(error));
+      }
+      store.setReviewed(record.id, key, "undone");
+      let told = true;
+      try {
+        await current.note(
+          `The user rejected one of your changes to ${file} and it has been undone on disk. Do not reapply it unless asked. The rejected change:\n\n${patch}`,
+        );
+      } catch (error) {
+        console.warn(`Telling omp of an undone change failed: ${error instanceof Error ? error.message : String(error)}`);
+        told = false;
+      }
+      return { data: { review: "undone", told } };
+    }),
     route("GET", "/api/experimental/session/:id/context/usage", async ({ params, query }) =>
       contextUsage(await contextRequest(params[0]!, query)),
     ),
@@ -721,6 +768,26 @@ export function createRoutes({ store, catalog, live, processes, shutdown, cwd, c
       } catch (error) {
         throw new HttpError(500, "GenerateError", error instanceof Error ? error.message : String(error));
       }
+    }),
+    // A new chat carrying this one's work on; omp's own `/handoff` would compact this one in place.
+    route("POST", "/api/session/:id/handoff", async ({ params, body }) => {
+      const current = chat(params[0]!);
+      const old = current.record;
+      if (old.running) throw new HttpError(409, "SessionBusyError", "Wait for the turn to finish");
+      let document: string;
+      try {
+        document = await current.handoffDocument(typeof body.focus === "string" ? body.focus : undefined);
+      } catch (error) {
+        throw new HttpError(500, "HandoffError", error instanceof Error ? error.message : String(error));
+      }
+      const id = sessionIdFor(uuidV7());
+      createSession({ id, location: { directory: old.directory }, agent: old.agent, model: old.model });
+      const next = live.main(sessionRecord(id));
+      await next.rename(`Handoff: ${old.title ?? "chat"}`);
+      next.prompt({
+        text: `<handoff>\n${document}\n</handoff>\n\nThis is a handoff from an earlier chat. Reply with one short line confirming you are ready. Run no tools.`,
+      });
+      return { data: { sessionID: id } };
     }),
     route("POST", "/api/session/:id/compact", ({ params, body }) => {
       const current = chat(params[0]!);

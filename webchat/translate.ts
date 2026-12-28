@@ -1,5 +1,6 @@
 /** omp RPC events -> OpenCode session events, one translator per session. */
 
+import { changeKey, runChanges } from "./changes";
 import { ascendingId } from "./ids";
 import type { SessionRecord, Store } from "./store";
 import { describeTool, nameSettled, shellCards, toolContent, toolMetadata } from "./tools";
@@ -539,6 +540,7 @@ export class Translator {
       else this.endStep(step);
     }
     const sessionID = this.sessionID;
+    this.reportChanges();
     if (this.interruptRequested) {
       this.store.publish("session.execution.interrupted", { sessionID, reason: "user" });
     } else if (this.lastError) {
@@ -553,6 +555,7 @@ export class Translator {
     if (!this.record.running) return;
     const error = { type: "unknown", message };
     if (this.step && !this.step.done) this.failStep(this.step, error);
+    this.reportChanges();
     this.store.publish("session.execution.failed", { sessionID: this.sessionID, error });
     this.reset();
   }
@@ -563,6 +566,18 @@ export class Translator {
     if (this.step && !this.step.done) this.failStep(this.step, { type: "aborted", message: "Step interrupted" });
     this.store.publish("session.execution.interrupted", { sessionID: this.sessionID, reason: "shutdown" });
     this.reset();
+  }
+
+  /** The app's "Changed files" card stands on the run's last step naming them. */
+  private reportChanges(): void {
+    const changes = runChanges(this.store, this.record);
+    if (!changes.length) return;
+    this.store.unreview(this.sessionID, changes.map(changeKey));
+    const files = [...new Set(changes.map((change) => change.file))];
+    const last = this.store.visible(this.record).findLast((message) => message.type === "assistant");
+    if (last?.type !== "assistant") return;
+    const { id, finish, cost, tokens } = last;
+    this.store.publish("session.step.ended", { sessionID: this.sessionID, assistantMessageID: id, finish, cost, tokens, files });
   }
 
   private reset(): void {

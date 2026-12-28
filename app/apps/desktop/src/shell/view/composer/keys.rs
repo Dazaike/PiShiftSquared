@@ -54,6 +54,19 @@ impl App {
             .is_some_and(|bind| self.dispatch_prompt_bind(bind, tx))
     }
 
+    /// Tab or Right writes omp's predicted message into an empty composer, without sending it.
+    fn prediction_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        if !matches!(ev.key, Key::Tab | Key::Right) || ev.mods.shift || ev.mods.cmd || ev.mods.alt || ev.mods.ctrl {
+            return false;
+        }
+        let Some(text) = crate::plugin_host::services::composer_state::visible_prediction(self).map(str::to_owned) else {
+            return false;
+        };
+        self.composer.insert(&text);
+        self.composer_on_change(tx);
+        true
+    }
+
     pub(super) fn composer_on_key_inner(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
         crate::tab_hints::key_down(self, ev, tx);
         if crate::keys::field_overlay_key(self, ev, tx) {
@@ -78,6 +91,7 @@ impl App {
             return true;
         }
         if self.suggest_key(ev, tx)
+            || self.prediction_key(ev, tx)
             || (fresh_return && !self.composer.is_composing() && crate::key_sequence::field_key(self, ev, tx))
             || crate::escape::secret(self, ev, tx)
             // Match the window handler: cancel recording before shell exit, edit cancel or Stop.

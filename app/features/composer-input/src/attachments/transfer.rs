@@ -81,7 +81,9 @@ pub fn attach_path(host: &mut dyn AttachmentsHost, path: &Path) {
             // A mislabeled recording is still a file, not audio input for the model.
             Ok(a) if a.mime.starts_with("audio/") && !audio::has_magic(&a.mime, &a.bytes) => {}
             Ok(a) => {
-                if !host.attach_mut().add(a) {
+                if host.attach_mut().add(a) {
+                    host.on_attachment_added();
+                } else {
                     host.toast_say(opencode_i18n::t!("prompt.toast.attachmentDuplicate.title").into(), String::new());
                 }
                 return;

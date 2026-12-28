@@ -1,4 +1,4 @@
-/** CLI: `bun run webchat [--cwd dir | --no-project] [--port n] [--ui url|dir] [--password text] [--no-open]`. */
+/** CLI: `bun run webchat [--cwd dir | --no-project] [--port n] [--ui url|dir] [--password text] [--state file] [--no-open]`. */
 
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
@@ -12,6 +12,8 @@ const { values } = parseArgs({
     port: { type: "string" },
     ui: { type: "string" },
     password: { type: "string" },
+    // Where chats' state is kept, for a second bridge (`native.ps1 -Dev`) to keep its own.
+    state: { type: "string" },
     "no-open": { type: "boolean" },
     // The desktop app: what nothing has picked a folder for runs in a temporary one, in no project.
     "no-project": { type: "boolean" },
@@ -29,6 +31,7 @@ try {
     port: values.port === undefined ? 4114 : Number(values.port),
     ui,
     token: values.password,
+    stateFile: values.state,
     onShutdown: () => process.exit(0),
   });
   console.log(`webchat: ${bridge.url}`);

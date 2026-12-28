@@ -12,6 +12,7 @@ import { loadRecentChats } from "../src/main/omp-data";
 import { resolveTranscript } from "../src/main/transcript";
 import type { CustomModelConfig, RecentChatInfo } from "../src/shared/ipc";
 import type { UsageTrackerSettings } from "../src/shared/usage-tracker";
+import { markChanged } from "./changes";
 import { readHistory, readSessionHeader } from "./history";
 import { ascendingId, childSessionId, projectIdFor, sessionIdFor, uuidV7, uuidV7Ms } from "./ids";
 import type {
@@ -28,6 +29,7 @@ import type {
   Outcome,
   PermissionRequest,
   ReasoningPart,
+  Review,
   SessionEvent,
   SessionInfo,
   TextPart,
@@ -53,6 +55,8 @@ const EPHEMERAL: Partial<Record<EventType, true>> = {
   "form.replied": true,
   "form.cancelled": true,
   "session.terminal.updated": true,
+  "session.prediction": true,
+  "session.preview": true,
 };
 
 export interface SessionRecord {
@@ -121,6 +125,8 @@ interface State {
   children?: Record<string, { root: string; name: string; transcript?: string }>;
   /** Chats with a staged undo, which have to be read to say so. */
   reverted?: string[];
+  /** Changes kept or undone, by chat and `changeKey`. */
+  reviewed?: Record<string, Record<string, Review>>;
 }
 
 function readState(path: string): State {
@@ -140,6 +146,7 @@ function readState(path: string): State {
     openedFolders: stored.openedFolders,
     children: stored.children,
     reverted: stored.reverted,
+    reviewed: stored.reviewed,
     models: stored.models,
     usage: stored.usage,
   };
@@ -324,6 +331,35 @@ export class Store {
       .filter((child) => child.parent === record.id);
   }
 
+  /** Every subagent chat under the chat `record`, however deep; none for a subagent's own. */
+  subagents(record: SessionRecord): SessionRecord[] {
+    if (record.parent) return [];
+    return Object.entries(this.state.children ?? {}).flatMap(([id, saved]) =>
+      saved.root === record.id ? (this.find(id) ?? []) : [],
+    );
+  }
+
+  /** What was said of a chat's changes, by `changeKey`. */
+  reviewed(sessionID: string): Readonly<Record<string, Review>> {
+    return this.state.reviewed?.[sessionID] ?? {};
+  }
+
+  /** Forget what was said of changes made anew. */
+  unreview(sessionID: string, keys: string[]): void {
+    const chat = this.state.reviewed?.[sessionID];
+    if (!chat) return;
+    const known = keys.filter((key) => key in chat);
+    if (!known.length) return;
+    for (const key of known) delete chat[key];
+    this.save();
+  }
+
+  setReviewed(sessionID: string, key: string, review: Review): void {
+    const chats = (this.state.reviewed ??= {});
+    (chats[sessionID] ??= {})[key] = review;
+    this.save();
+  }
+
   /** Tell clients about a subagent's chat, once. */
   announce(record: SessionRecord): void {
     if (record.announced) return;
@@ -455,6 +491,7 @@ export class Store {
     record.model ??= history.model;
     record.messages = history.messages;
     record.revert = history.revert;
+    markChanged(this, record);
     return record.messages;
   }
 
@@ -793,6 +830,7 @@ export class Store {
         assistant.finish = event.data.finish;
         assistant.cost = event.data.cost;
         assistant.tokens = event.data.tokens;
+        if (event.data.files) assistant.snapshot = { files: event.data.files };
         return;
       case "session.step.failed":
         assistant.time.completed = at;

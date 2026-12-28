@@ -13,7 +13,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use opencode_kit::servers::ServerKey;
 use rustc_hash::FxHashMap;
-use session_view::turn_diff::{State as View, TurnDiffFile};
+use session_view::turn_diff::{Review, State as View, TurnDiffFile};
 
 use crate::App;
 
@@ -432,6 +432,31 @@ impl TurnDiffs {
             }
         }
         if count == 0 { 0 } else { sum.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ count }
+    }
+
+    /// `None` when no loaded diff of `session` holds the change; else what was said of it.
+    pub fn review(&self, session: &str, file: &str, patch: &str) -> Option<Option<Review>> {
+        let server = crate::servers::runtime::current();
+        self.states.iter().filter(|(k, _)| k.0 == server && &*k.1 == session).find_map(|(_, st)| {
+            let State::Ready { diffs, .. } = st else { return None };
+            diffs.iter().find(|f| f.file.as_deref() == Some(file) && f.patch() == Some(patch)).map(TurnDiffFile::review)
+        })
+    }
+
+    pub fn set_review(&mut self, session: &str, file: &str, patch: &str, review: Review) {
+        let server = crate::servers::runtime::current();
+        for (k, st) in &mut self.states {
+            let State::Ready { diffs, .. } = st else { continue };
+            if k.0 != server || &*k.1 != session || !diffs.iter().any(|f| f.file.as_deref() == Some(file) && f.patch() == Some(patch)) {
+                continue;
+            }
+            // A new slice, which `session_stamp` tells by its address.
+            let mut next = diffs.clone();
+            for f in next.iter_mut().filter(|f| f.file.as_deref() == Some(file) && f.patch() == Some(patch)) {
+                f.set_review(review);
+            }
+            *diffs = next;
+        }
     }
 
     /// Read-only lookup of a patch-bearing [`TurnDiffFile`] matching `path` inside turn

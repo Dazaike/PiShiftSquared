@@ -28,6 +28,8 @@ interface ToolDetails extends EditResult {
   async?: { jobId?: string; state?: string };
   phases?: { tasks?: { status?: string }[] }[];
   answers?: { name?: string; answer?: unknown }[];
+  /** What a `write` changed, as the bridge's extension reports it. */
+  webchatFile?: FileDiff;
 }
 
 const DIFF_LINE = /^([ +-])\s*(\d+)\|(.*)$/;
@@ -138,7 +140,8 @@ export function shellCards(ompName: string, details: unknown, finishedAt: number
       } catch {
         // Gone or unreadable: the card still names it.
       }
-      cards.push({ name: "write", input: { path, content }, metadata: {} });
+      const { webchatFile } = inner as ToolDetails;
+      cards.push({ name: "write", input: { path, content }, metadata: webchatFile ? { changes: [webchatFile] } : {} });
     }
   }
   return cards;
@@ -300,6 +303,9 @@ export function toolMetadata(
         // Moved to the background: this result is only a preview, and the job goes on.
         ...(!running && details.async && { job: details.async.jobId }),
       };
+    case "write":
+      // Not `files`, which the write's own card would draw.
+      return details.webchatFile ? { changes: [details.webchatFile] } : {};
     case "edit":
     case "ast_edit": {
       const files = fileDiffs(details);

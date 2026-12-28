@@ -63,7 +63,7 @@ fn is_on(v: f32) -> bool { v > 0.5 }
 fn read_pref(row: &PreferenceRow, st: &Settings) -> f32 {
     match row.control {
         PreferenceControl::Switch(sw) => bool_f32((sw.get)(st)),
-        PreferenceControl::Choice(_) => 0.0,
+        PreferenceControl::Choice(_) | PreferenceControl::Slider(_) => 0.0,
     }
 }
 

@@ -67,20 +67,16 @@ impl AttachmentsHost for App {
     }
 
     fn on_attachment_added(&mut self) {
+        crate::session::composer::image_chips::added(self);
         self.kernel.slots.get_mut(&crate::mentions::MENTIONS).invalidate_cache();
     }
 
     fn on_attachment_replaced(&mut self, file: &opencode_kit::model::Attachment, path: &str) {
-        let old = format!("attachment:{}", opencode_kit::prompt::inline_attachment_key(file));
-        if self.composer.pills().any(|(_, id)| id == old) {
-            let mut marks = self.composer.marks().to_vec();
-            for mark in &mut marks {
-                if let rune::Mark::Pill(id) = &mut mark.mark && *id == old {
-                    *id = format!("attachment:{}", opencode_kit::prompt::path_attachment_key(path));
-                }
-            }
-            self.composer.set_marks(marks);
-        }
+        crate::session::composer::image_chips::rekey(
+            self,
+            &opencode_kit::prompt::inline_attachment_key(file),
+            &opencode_kit::prompt::path_attachment_key(path),
+        );
         self.kernel.slots.get_mut(&crate::mentions::MENTIONS).invalidate_cache();
         self.suggest_edited();
     }
@@ -391,6 +387,11 @@ impl Feature<App> for ComposerInputFeature {
                     viewer(s, p, cx)
                 }),
         );
+        builder.register_overlay(
+            OverlayRegistration::<App>::new("overlay.annotate")
+                .with_is_open(crate::session::composer::annotate::is_open)
+                .with_render(crate::overlays::layer::MEDIA_LIGHTBOX, |s, cx| crate::session::composer::annotate::view(s, cx)),
+        );
         // Pressing Escape during a file drag clears the dropzone (`attachments.ts:212`).
         builder.register_escape_layer(
             EscapeLayer::<App>::new(
@@ -404,7 +405,9 @@ impl Feature<App> for ComposerInputFeature {
         builder
             .register_slot(&crate::prompt_history::PROMPTS)
             .register_slot(&crate::suggestions::SUGGEST)
-            .register_slot(&crate::add_menu::ADD_MENU);
+            .register_slot(&crate::add_menu::ADD_MENU)
+            .register_slot(&crate::session::composer::annotate::ANNOTATE)
+            .register_slot(&crate::session::composer::image_chips::IMAGE_LINKS);
         #[cfg(target_os = "windows")]
         builder.register_slot(&crate::session::composer::win_clipboard::PENDING);
         builder.add_setup("composer_input.attach_waker", |s, waker| s.composer_ext.attach.set_waker(waker));
@@ -442,6 +445,8 @@ impl Feature<App> for ComposerInputFeature {
                 "composer_input.uploads",
                 |s, _, tx| {
                     let changed = s.poll_uploads(tx);
+                    let changed = changed | crate::session::composer::annotate::poll(s, tx);
+                    let changed = changed | crate::session::composer::image_chips::observe(s);
                     #[cfg(target_os = "windows")]
                     let changed = changed | crate::session::composer::win_clipboard::poll(s, tx);
                     changed

@@ -442,6 +442,7 @@ pub fn run(host: &mut dyn SessionMenuHost, t: &Target, id: &str, tx: &mut Tx) {
     }
     match id {
         "open" => host.open_session(&t.server, &t.id, tx),
+        "handoff" => host.handoff_session(&t.server, &t.id),
         "restart" => host.restart_session(&t.server, &t.id, None),
         "restart-admin" => host.restart_session(&t.server, &t.id, Some(true)),
         "restart-user" => host.restart_session(&t.server, &t.id, Some(false)),

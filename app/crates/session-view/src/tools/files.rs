@@ -436,7 +436,8 @@ fn group_entries<'a, S: TimelineHost>(
             last: (i + 1 == len && edges.1) || (closing && i + 1 == shown),
             overlap: i > 0 || !edges.0,
         };
-        let file = file_item(s, p, cx, disc_group, item, row_key, open, shape, group.action_target(item));
+        let turn = matches!(group, FileGroup::Turn);
+        let file = file_item(s, p, cx, disc_group, item, row_key, open, shape, group.action_target(item), turn);
         if i < shown {
             visible = visible.child(file);
         } else {
@@ -456,7 +457,7 @@ fn group_entries<'a, S: TimelineHost>(
 /// One row inside a stacked file accordion, and under it the change while open, and the file's
 /// errors.
 #[allow(clippy::too_many_arguments)]
-fn file_item<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, group: &str, item: &Item, row_key: String, default_open: bool, shape: RowShape, target: Option<crate::ChangedFile>) -> El {
+fn file_item<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, group: &str, item: &Item, row_key: String, default_open: bool, shape: RowShape, target: Option<crate::ChangedFile>, turn: bool) -> El {
     let shown = super::session_relative(s, cx.session, item.path);
     let mut k = String::new();
     write_file_disclosure_key(&mut k, group, shown);
@@ -478,7 +479,10 @@ fn file_item<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, group: &str, item: &Item,
     let top = if shape.first { RADIUS } else { 0.0 };
     let bottom = if shape.last && end && !mounted { RADIUS } else { 0.0 };
     let kind = item.kind();
-    let (chained, counts) = if mounted {
+    // A run's card keeps each hunk apart, to be kept or undone by itself: never a net diff.
+    let (chained, counts) = if turn {
+        (None, if kind == Kind::Update { item.counts(None) } else { (0, 0) })
+    } else if mounted {
         let ch = item.chained(cx.session);
         let cnt = if kind == Kind::Update { item.counts(ch.as_deref()) } else { (0, 0) };
         (ch, cnt)
@@ -526,12 +530,17 @@ fn file_item<S: TimelineHost>(s: &S, p: &Pal, cx: Ctx, group: &str, item: &Item,
         let mut views = col()
             .key("views")
             .w_full()
-            .children(diffs.into_iter().enumerate().map(|(di, fd)| {
+            .children(diffs.into_iter().enumerate().flat_map(|(di, fd)| {
                 let mut sh = std::collections::hash_map::DefaultHasher::new();
                 (s.timeline_frame(), cx.session, &k, di).hash(&mut sh);
                 let gap_prefix = super::diff::diff_gap_prefix(cx.session, &k, di);
-                let row_r = if fallback_msg.is_none() && di + 1 == diff_count { inner } else { 0.0 };
-                super::diff::view::<S>(s, p, fd, plain_add, &gap_prefix, sh.finish(), row_r)
+                // Each of a run's entries is one patch, so the diffs stand in their order.
+                let actions = turn
+                    .then(|| item.entries[di].source.patch_cow())
+                    .flatten()
+                    .and_then(|patch| s.change_actions(p, cx.session, item.path, &patch));
+                let row_r = if actions.is_none() && fallback_msg.is_none() && di + 1 == diff_count { inner } else { 0.0 };
+                std::iter::once(super::diff::view::<S>(s, p, fd, plain_add, &gap_prefix, sh.finish(), row_r)).chain(actions)
             }));
         if let Some(msg) = fallback_msg {
             let fb_kind = if has_patches { Kind::Update } else { kind };

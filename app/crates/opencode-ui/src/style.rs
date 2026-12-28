@@ -183,26 +183,6 @@ thread_local! {
     static A11Y_ACTIVE: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
 }
 
-/// Settings › Preferences › Timeline width (`timelineWidth`), as `--container-session` less its
-/// 24 px sides: Focused 488, Comfortable 744 (Desktop's default) and Wide 1000.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum Width {
-    Focused,
-    #[default]
-    Comfortable,
-    Wide,
-}
-
-impl Width {
-    pub fn content(self) -> f32 {
-        match self {
-            Width::Focused => 488.0 - 48.0,
-            Width::Comfortable => CONTENT_W,
-            Width::Wide => 1000.0 - 48.0,
-        }
-    }
-}
-
 /// The timeline's column this frame: the reply text's measure, where its rows stop growing.
 pub fn content_w() -> f32 { SESSION_W.get() }
 /// The composer and its docks' width this frame, 12 pt wider than the column each side.

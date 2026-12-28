@@ -64,6 +64,9 @@ pub trait SessionMenuHost: opencode_kernel::AppEnv + opencode_kernel::AppOverlay
 
     fn restart_session(&mut self, _server: &ServerKey, _id: &str, _elevated: Option<bool>) {}
 
+    /// Starts a new chat from a summary of session `id`.
+    fn handoff_session(&mut self, _server: &ServerKey, _id: &str) {}
+
     /// Session menu state (tracked read).
     fn menus(&self) -> &Menus;
     /// Session menu state (tracked write — callers only invoke when mutating).

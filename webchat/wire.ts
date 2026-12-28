@@ -123,6 +123,8 @@ export interface AssistantMessage {
   cost?: number;
   tokens?: Tokens;
   error?: SessionError;
+  /** The files the run changed, on its last step: the app lists them after the run. */
+  snapshot?: { files: string[] };
   retry?: { attempt: number; at: number; error: SessionError };
 }
 
@@ -225,6 +227,9 @@ export interface FormRecord {
   state: { status: "pending" } | { status: "answered"; answer: FormAnswer } | { status: "cancelled" };
 }
 
+/** What the user said of one change. */
+export type Review = "kept" | "undone";
+
 export interface FileDiff {
   file: string;
   patch: string;
@@ -259,6 +264,10 @@ export interface EventData {
     model?: ModelRef;
   };
   "session.renamed": SessionRef & { title: string };
+  /** What omp guesses the user will send next; null withdraws it. */
+  "session.prediction": SessionRef & { text: string | null };
+  /** The agent asked for this page to be shown; `rev` counts its asks. */
+  "session.preview": SessionRef & { url: string; rev: number };
   "session.deleted": SessionRef;
   "session.archived": SessionRef;
   "session.unarchived": SessionRef;
@@ -283,7 +292,8 @@ export interface EventData {
   "session.step.started": StepRef & { agent: string; model: ModelRef; started: number };
   "session.step.first-token": StepRef;
   "session.step.streamed": StepRef;
-  "session.step.ended": StepRef & { finish: Finish; cost: number; tokens: Tokens };
+  /** Sent again once a run is over, with the files it changed. */
+  "session.step.ended": StepRef & { finish?: Finish; cost?: number; tokens?: Tokens; files?: string[] };
   "session.step.failed": StepRef & { error: SessionError; cost?: number; tokens?: Tokens };
   "session.text.started": Ordinal;
   "session.text.delta": Ordinal & { delta: string };
@@ -611,6 +621,8 @@ export interface AgentCommand {
 export interface CommandReply {
   request?: string;
   error?: string;
+  /** What the command answered with, if anything. */
+  text?: string;
 }
 
 /** Without `request`: a turn that failed after its prompt was accepted. */

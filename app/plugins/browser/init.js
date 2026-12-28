@@ -298,6 +298,7 @@ module.exports = plugin.defineWindow((ctx) => {
     const Menu = ctx.GetService("Menu");
     const Images = ctx.GetService("Images");
     const Workspace = ctx.GetService("Workspace");
+    require("./preview.js")(ctx);
 
     // The window's address field, find field, extension store link field, and import site search
     // field — allocated in fixed setup order so `(plugin, index)` editor handles stay stable across

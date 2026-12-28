@@ -19,6 +19,15 @@ const FLAG_ADD_NUM: u8 = 1 << 0;
 const FLAG_DEL_NUM: u8 = 1 << 1;
 const FLAG_ADD_U64: u8 = 1 << 2;
 const FLAG_DEL_U64: u8 = 1 << 3;
+const FLAG_KEPT: u8 = 1 << 4;
+const FLAG_UNDONE: u8 = 1 << 5;
+
+/// What the user said of one change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Review {
+    Kept,
+    Undone,
+}
 
 /// Status of one file entry in `GET /api/session/:id/diff`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -83,6 +92,24 @@ impl TurnDiffFile {
     #[inline]
     pub fn patch(&self) -> Option<&str> {
         self.patch.as_deref()
+    }
+
+    pub fn review(&self) -> Option<Review> {
+        if self.flags & FLAG_UNDONE != 0 {
+            Some(Review::Undone)
+        } else if self.flags & FLAG_KEPT != 0 {
+            Some(Review::Kept)
+        } else {
+            None
+        }
+    }
+
+    pub fn set_review(&mut self, review: Review) {
+        self.flags &= !(FLAG_KEPT | FLAG_UNDONE);
+        self.flags |= match review {
+            Review::Kept => FLAG_KEPT,
+            Review::Undone => FLAG_UNDONE,
+        };
     }
 
     /// Approximate heap bytes owned by this file's boxed strings (excluding inline `size_of`).
@@ -196,6 +223,7 @@ impl<'de> Deserialize<'de> for WireTurnDiffFile {
                 let mut status: Option<TurnDiffStatus> = None;
                 let mut additions: Option<(u64, bool)> = None;
                 let mut deletions: Option<(u64, bool)> = None;
+                let mut review = 0u8;
                 while let Some(k) = map.next_key::<KeyStr<'de>>()? {
                     match &*k {
                         "file" => file = map.next_value::<StrictLenientString>()?.0.map(String::into_boxed_str),
@@ -203,12 +231,19 @@ impl<'de> Deserialize<'de> for WireTurnDiffFile {
                         "status" => status = map.next_value::<StrictLenientStr<'de>>()?.0.as_deref().map(TurnDiffFile::parse_status),
                         "additions" => additions = map.next_value::<WireDiffCount>()?.0,
                         "deletions" => deletions = map.next_value::<WireDiffCount>()?.0,
+                        "review" => {
+                            review = match map.next_value::<StrictLenientStr<'de>>()?.0.as_deref() {
+                                Some("kept") => FLAG_KEPT,
+                                Some("undone") => FLAG_UNDONE,
+                                _ => 0,
+                            }
+                        }
                         _ => {
                             map.next_value::<StrictIgnored>()?;
                         }
                     }
                 }
-                let mut flags = 0u8;
+                let mut flags = review;
                 let additions = match additions {
                     Some((n, is_u64)) => {
                         flags |= FLAG_ADD_NUM;
@@ -426,6 +461,7 @@ pub(crate) fn state_stamp(state: &State<'_>, all_or_shutting: bool) -> u64 {
                     f.deletions_count(),
                     f.patch.as_deref().map(str::len),
                     f.patch_hash,
+                    f.flags,
                 )
                     .hash(&mut h);
             }

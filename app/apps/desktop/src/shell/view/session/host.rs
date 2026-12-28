@@ -191,6 +191,15 @@ impl session_view::TimelineHost for App {
         let sid = state::active_displayed_session(self).map(str::to_owned);
         self.kernel.slots.get_mut(&CODE_WRAP).set(sid.as_deref(), key, value);
     }
+    fn turn_diffs(&self) -> bool {
+        true
+    }
+    fn change_actions(&self, p: &crate::palette::Pal, session: &str, file: &str, patch: &str) -> Option<rune::El> {
+        crate::surfaces::changes::actions(self, p, session, file, patch)
+    }
+    fn session_busy(&self, session: &str) -> bool {
+        rune::Tracked::untracked(&self.running).contains(session)
+    }
     fn turn_diff(&self, session: &str, from: &str) -> session_view::turn_diff::State<'_> {
         state::turn_diff(self, session, from)
     }
@@ -235,7 +244,7 @@ impl session_view::TimelineHost for App {
         state::composer_rim_card(self)
     }
     fn content_width(&self) -> f32 {
-        narrow::content_width(self).unwrap_or_else(|| self.settings.timeline_width.width().content())
+        narrow::content_width(self).unwrap_or(f32::from(self.settings.chat_width))
     }
     fn timeline_frame(&self) -> Option<&'static str> {
         Some("session")

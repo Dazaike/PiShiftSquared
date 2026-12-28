@@ -367,6 +367,7 @@ impl App {
             && self.kernel.slots.get(&crate::mcp::MCP).open.is_none()
             && !self.plugins.dialog_open()
             && !self.timeline_fx.diagram.is_open()
+            && !crate::session::composer::annotate::is_open(self)
             && !crate::files::split::ready_module(self).is_some_and(|m| (m.has_fullscreen_video)(self))
             && !crate::deep_links::asking(self)
             && !self.question_shown()

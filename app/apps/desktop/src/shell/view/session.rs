@@ -1,3 +1,4 @@
+mod prompt_rail;
 pub(crate) mod host;
 pub(crate) mod pose;
 mod regions;
@@ -303,6 +304,9 @@ pub(super) fn session_body(s: &App, p: &Pal, id: &str, page_key: &'static str, w
             regions::JumpMount { id, shown, child, location_missing, has_pills, plugin_pills, env: frame_env },
         );
         content = content.child(jump_controls);
+        if let Some(rail) = prompt_rail::mount(s, p, shown, content_w) {
+            content = content.child(rail);
+        }
         content = with_prefixed_key("scroll-", shown, |scroll_key| content.scroll_bar_hover(scroll_key));
     } else {
         regions::clear_jump_state(s);

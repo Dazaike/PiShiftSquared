@@ -1,0 +1,7 @@
+#:schema ../plugin.schema.json
+id = "sidechat"
+name = "Side chat"
+version = "0.1.0"
+contract = "1.23"
+description = "A second chat in a side panel tab: its messages as they stream, and a field to reply"
+entry = "init.js"

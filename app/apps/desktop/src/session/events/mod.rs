@@ -377,6 +377,12 @@ impl App {
             self.write_session_meta_at(idx, |s| s.title = Box::from(title));
             done.renamed = true;
         }
+        if ty == "session.prediction" && !sid.is_empty() {
+            self.kernel
+                .slots
+                .get_mut(&crate::plugin_host::services::composer_state::COMPOSER_GHOST)
+                .set_prediction(sid, data["text"].as_str());
+        }
         // The session runs in another folder now, and maybe another project (`session.moved` in
         // `packages/client/src/solid/data.ts`): its header, its panels and its location card follow.
         if ty == "session.moved" && let Some(directory) = data["location"]["directory"].as_str() && let Some(idx) = self.session_index(sid) {

@@ -61,7 +61,7 @@ fn ask(s: &mut App) -> bool {
     false
 }
 
-/// The restart rows of session `id`'s menu.
+/// The handoff and restart rows of session `id`'s menu.
 pub(crate) fn lines(s: &App, id: &str) -> Vec<Line> {
     if id.is_empty() {
         return Vec::new();
@@ -70,13 +70,14 @@ pub(crate) fn lines(s: &App, id: &str) -> Vec<Line> {
     // Restarting ends the turn that's running; the row says so before it's picked.
     let stops = if s.session_busy(id) { " (stops the current turn)" } else { "" };
     let row = |key: &str, words: &str| Line::Extra(rune_item(key, format!("{words}{stops}")));
+    let handoff = Line::Extra(rune_item("handoff", "Hand off to New Chat".to_owned()));
     let restart = row("restart", "Restart Session");
     // The web app is a phone's, which the bridge keeps away from administrator chats.
     if cfg!(target_arch = "wasm32") {
-        return if elevated { Vec::new() } else { vec![restart] };
+        return if elevated { Vec::new() } else { vec![handoff, restart] };
     }
     let admin = if elevated { row("restart-user", "Restart without Administrator") } else { row("restart-admin", "Restart as Administrator") };
-    vec![restart, admin]
+    vec![handoff, restart, admin]
 }
 
 fn rune_item(key: &str, title: String) -> crate::popup::Item {

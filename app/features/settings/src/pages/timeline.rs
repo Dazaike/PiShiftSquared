@@ -1,7 +1,7 @@
 //! Settings › Preferences › Timeline (`settings/general/general.tsx`'s Timeline section,
 //! `settings/timeline-detail.tsx` and `.css`): Timeline detail, a five-stop scale over the
 //! presets with what the chosen one does, and Advanced, each activity's visibility, Group and
-//! Collapse; Timeline width; and Background activity.
+//! Collapse; Chat width; and Background activity.
 
 use opencode_i18n::{key, t};
 use opencode_ui::focus::FocusExt;
@@ -13,8 +13,8 @@ use opencode_runtime::detail::{Activity, Category, Detail, PRESETS, Placement, p
 use opencode_ui::palette::{Elevate as _, Pal};
 
 use crate::host::SettingsHost;
-use crate::preferences::{self, PreferenceKey, PreferencePage, PreferenceRow, RowDescription};
-use crate::{BackgroundActivity, Choice as _, TimelineWidth, change_settings, list, neutral_lift, switch};
+use crate::preferences::{self, PreferenceKey, PreferencePage, PreferenceRow, RowDescription, SliderControl};
+use crate::{BackgroundActivity, CHAT_WIDTH_MAX, CHAT_WIDTH_MIN, Choice as _, change_settings, list, neutral_lift, switch};
 
 const BODY: TextStyle = TextStyle::new(13.0, 440.0).lh(20.0).tracking(-0.04);
 const LINE: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0).tracking(-0.04);
@@ -67,16 +67,15 @@ const fn timeline_switch(
 
 /// Static descriptors for the Timeline section's choice and switch rows (shared with `search::index`).
 pub(crate) const PREFERENCES: &[PreferenceRow] = &[
-    PreferenceRow::choice::<TimelineWidth>(
+    PreferenceRow::slider(
         PreferencePage::General,
-        PreferenceKey::new("settings-timeline-width", "settings-timeline-width-select"),
-        key!("settings.timeline.row.width.title"),
-        RowDescription::Static(key!("settings.timeline.row.width.description")),
-        |s| s.timeline_width.name(),
-        |x, id| x.timeline_width = TimelineWidth::parse(Some(id)),
+        PreferenceKey::new("settings-chat-width", "settings-chat-width-slider"),
+        key!("pishift.settings.chatWidth.title"),
+        key!("pishift.settings.chatWidth.description"),
+        SliderControl { get: |s| s.chat_width, set: |x, w| x.chat_width = w, min: CHAT_WIDTH_MIN, max: CHAT_WIDTH_MAX, step: 8 },
     )
     .section(TIMELINE)
-    .keywords("column line length measure narrow focused comfortable wide readability"),
+    .keywords("chat column timeline line length measure narrow wide readability slider"),
     PreferenceRow::choice::<BackgroundActivity>(
         PreferencePage::General,
         PreferenceKey::new("settings-background-activity", "settings-background-activity-select"),

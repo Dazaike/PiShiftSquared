@@ -39,6 +39,8 @@ import {
 
 const COMPACT_TIMEOUT_MS = 600_000;
 const AGENT_TIMEOUT_MS = 60_000;
+/** A handoff document is a whole model turn over the chat. */
+const HANDOFF_TIMEOUT_MS = 600_000;
 const TITLE_LENGTH = 50;
 /** How long a chat's omp may sit with nothing to do before it is stopped to free its memory. */
 const IDLE_MS = 30 * 60_000;
@@ -117,7 +119,7 @@ export class LiveSession {
   /** By agent name. */
   private readonly children = new Map<string, Subagent>();
   /** The bridge's own slash commands awaiting their answer. */
-  private readonly requests = new Map<string, PromiseWithResolvers<void>>();
+  private readonly requests = new Map<string, PromiseWithResolvers<CommandReply>>();
   /** Above zero while the bridge runs its own slash command. */
   private quiet = 0;
   /** When it was last asked for something or heard from omp. */
@@ -254,6 +256,8 @@ export class LiveSession {
         TERMINAL_EXTENSION,
         "--extension",
         SHELL_EXTENSION,
+        "--skill",
+        PREVIEW_SKILL,
         ...args,
       ],
       cwd: this.record.directory,
@@ -490,13 +494,18 @@ export class LiveSession {
           this.translator.trackJobs(this.record.jobs);
         } else if (frame.method === "setStatus" && frame.statusKey === "webchat.roster") {
           this.roster(JSON.parse(String(frame.statusText)) as RosterEntry[]);
-        } else if (frame.method === "setStatus" && (frame.statusKey === "webchat.agent" || frame.statusKey === "webchat.revert")) {
+        } else if (frame.method === "setStatus" && COMMAND_REPLIES.has(String(frame.statusKey))) {
           this.answered(JSON.parse(String(frame.statusText)) as CommandReply & { name?: string });
+        } else if (frame.method === "setStatus" && frame.statusKey === "webchat.preview") {
+          const { url, rev } = JSON.parse(String(frame.statusText)) as { url: string; rev: number };
+          this.context.store.publish("session.preview", { sessionID: this.record.id, url, rev });
         } else if (frame.method === "setStatus" && frame.statusKey === "webchat.title") {
           const title = frame.statusText;
           if (title && title !== this.record.title) {
             this.context.store.publish("session.renamed", { sessionID: this.record.id, title });
           }
+        } else if (frame.method === "setStatus" && frame.statusKey === "webchat.prediction") {
+          this.context.store.publish("session.prediction", { sessionID: this.record.id, text: frame.statusText ?? null });
         } else if (frame.method === "setStatus" && frame.statusKey === "webchat.compaction") {
           this.translator.compactionContext = JSON.parse(String(frame.statusText)) as CompactionContext;
         } else if (frame.method === "setStatus" && frame.statusKey === "webchat.plan") {
@@ -874,27 +883,32 @@ export class LiveSession {
     }
   }
 
-  private answered({ request, name, error }: CommandReply & { name?: string }): void {
+  private answered(reply: CommandReply & { name?: string }): void {
+    const { request, name, error } = reply;
     if (!request) {
       if (error && name) this.children.get(name)?.translator.fail(error);
       return;
     }
     const pending = this.requests.get(request);
     if (error) pending?.reject(new Error(error));
-    else pending?.resolve();
+    else pending?.resolve(reply);
   }
 
   /** Run one of the bridge's own slash commands and wait for its extension to answer. */
-  private async run(name: "webchat-agent" | "webchat-revert", args: object): Promise<void> {
+  private async run(
+    name: "webchat-agent" | "webchat-revert" | "webchat-note" | "webchat-handoff",
+    args: object,
+    timeoutMs = AGENT_TIMEOUT_MS,
+  ): Promise<CommandReply> {
     const omp = await this.process();
     const request = ascendingId("msg");
-    const done = Promise.withResolvers<void>();
+    const done = Promise.withResolvers<CommandReply>();
     done.promise.catch(() => {});
     this.requests.set(request, done);
-    const timer = setTimeout(() => done.reject(new Error("omp did not answer")), AGENT_TIMEOUT_MS);
+    const timer = setTimeout(() => done.reject(new Error("omp did not answer")), timeoutMs);
     try {
-      await omp.request({ type: "prompt", message: `/${name} ${JSON.stringify({ request, ...args })}` });
-      await done.promise;
+      await omp.request({ type: "prompt", message: `/${name} ${JSON.stringify({ request, ...args })}` }, timeoutMs);
+      return await done.promise;
     } finally {
       clearTimeout(timer);
       this.requests.delete(request);
@@ -902,12 +916,24 @@ export class LiveSession {
   }
 
   /** Have omp do something with one of its subagents. */
-  ask(command: Omit<AgentCommand, "request">): Promise<void> {
-    return this.run("webchat-agent", command);
+  async ask(command: Omit<AgentCommand, "request">): Promise<void> {
+    await this.run("webchat-agent", command);
   }
 
-  private rewind(command: Omit<RevertCommand, "request">): Promise<void> {
-    return this.run("webchat-revert", command);
+  private async rewind(command: Omit<RevertCommand, "request">): Promise<void> {
+    await this.run("webchat-revert", command);
+  }
+
+  /** Put `text` in the agent's context with its next turn, without starting one. */
+  async note(text: string): Promise<void> {
+    await this.run("webchat-note", { text });
+  }
+
+  /** A document a new chat can carry this one's work on from; this chat is left as it is. */
+  async handoffDocument(focus: string | undefined): Promise<string> {
+    const { text } = await this.run("webchat-handoff", { focus }, HANDOFF_TIMEOUT_MS);
+    if (!text) throw new Error("omp wrote no handoff document");
+    return text;
   }
 
   private async stopRun(): Promise<void> {
@@ -1045,6 +1071,8 @@ const ELEVATE = fileURLToPath(new URL("./elevate.ts", import.meta.url));
 const JOBS_EXTENSION = fileURLToPath(new URL("./omp-jobs.ts", import.meta.url));
 const AGENTS_EXTENSION = fileURLToPath(new URL("./omp-agents.ts", import.meta.url));
 const SESSION_EXTENSION = fileURLToPath(new URL("./omp-session.ts", import.meta.url));
+const PREVIEW_SKILL = fileURLToPath(new URL("./skills/pishift-preview", import.meta.url));
+const COMMAND_REPLIES: ReadonlySet<string> = new Set(["webchat.agent", "webchat.revert", "webchat.note", "webchat.handoff"]);
 const REVERT_EXTENSION = fileURLToPath(new URL("./omp-revert.ts", import.meta.url));
 const TERMINAL_EXTENSION = fileURLToPath(new URL("./omp-terminal.ts", import.meta.url));
 /** Loaded into each omp: reports a running command's card as omp's terminal draws it. */

@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, open, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { stripVTControlCharacters, promisify } from "node:util";
 
@@ -114,7 +114,11 @@ const message = (error: unknown): string => (error instanceof Error ? error.mess
 /** omp's own output says more than the exit code. */
 async function omp(command: string[], args: string[], timeout: number): Promise<string> {
   const [executable, ...leading] = command;
-  const pending = run(executable!, [...leading, ...args], { timeout, windowsHide: true, maxBuffer: 10 << 20 });
+  // `omp update` replaces the first omp on PATH, which is not always the one PiShift² runs.
+  const env = { ...process.env };
+  const path = Object.keys(env).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
+  env[path] = `${dirname(executable!)}${delimiter}${env[path] ?? ""}`;
+  const pending = run(executable!, [...leading, ...args], { env, timeout, windowsHide: true, maxBuffer: 10 << 20 });
   // Never leave it waiting on a prompt.
   pending.child.stdin?.end();
   try {

@@ -35,11 +35,16 @@ pub use host::{
 };
 pub use jobs::{SettingsJob, SettingsReply, SettingsRequest, apply_reply, execute_request};
 pub use preferences::{PreferenceKey, PreferenceRow};
-pub use prefs::{BackgroundActivity, Choice, FileLinks, FollowUp, SOUNDS, Sounds, StartIn, ThinkingSlider, TimelineWidth, TitlebarPosition, Worktree};
+pub use prefs::{BackgroundActivity, Choice, FileLinks, FollowUp, SOUNDS, Sounds, StartIn, ThinkingSlider, TitlebarPosition, Worktree};
 pub use types::{
     CODE_FONTS, DockPlacement, FONT_SIZE_DEFAULT, FONT_SIZE_MAX, FONT_SIZE_MIN, Font, NotifyKind, NotifyKinds, ReduceMotion, Renderer, RendererOverride, Scheme, TabLayout, TextRenderer, UI_FONTS,
     ZOOM_LEVELS, ZOOM_MAX, ZOOM_MIN, clamp_font_size, css_family, custom_name, font_index, step_zoom,
 };
+
+/// The chat column's width (`chatWidth`), in points: the slider's ends and its starting value.
+pub const CHAT_WIDTH_MIN: u16 = 440;
+pub const CHAT_WIDTH_MAX: u16 = 1200;
+const CHAT_WIDTH_DEFAULT: u16 = 696;
 
 pub const OVERLAY_ID: &str = "dialog.settings";
 pub const ABOUT_NOTICES_OVERLAY_ID: &str = "dialog.settings.about_notices";
@@ -144,9 +149,9 @@ pub struct Settings {
     /// the plugin's store.
     pub keep_screen_active: bool,
     /// Preferences › Timeline: what of a turn's work shows (`general.timelineDetail`), the
-    /// column (`timelineWidth`) and where background work shows (`backgroundActivity`).
+    /// column (`chatWidth`) and where background work shows (`backgroundActivity`).
     pub timeline_detail: opencode_runtime::detail::Detail,
-    pub timeline_width: TimelineWidth,
+    pub chat_width: u16,
     pub background_activity: BackgroundActivity,
     pub wrap_code_blocks: bool,
     /// Preferences › Timeline › Scroll to bottom on submit (Rune's own `scrollToBottomOnSubmit`).
@@ -203,7 +208,7 @@ impl Default for Settings {
             keybinds: BTreeMap::new(),
             keep_screen_active: false,
             timeline_detail: opencode_runtime::detail::Detail::default(),
-            timeline_width: TimelineWidth::default(),
+            chat_width: CHAT_WIDTH_DEFAULT,
             background_activity: BackgroundActivity::default(),
             wrap_code_blocks: false,
             scroll_to_bottom_on_submit: true,
@@ -261,7 +266,7 @@ impl Settings {
         m.insert("keybinds".into(), json!(self.keybinds));
         m.insert("keepScreenActive".into(), json!(self.keep_screen_active));
         m.insert("timelineDetail".into(), self.timeline_detail.to_json());
-        m.insert("timelineWidth".into(), json!(self.timeline_width.name()));
+        m.insert("chatWidth".into(), json!(self.chat_width));
         m.insert("backgroundActivity".into(), json!(self.background_activity.name()));
         m.insert("wrapCodeBlocks".into(), json!(self.wrap_code_blocks));
         m.insert("scrollToBottomOnSubmit".into(), json!(self.scroll_to_bottom_on_submit));
@@ -340,7 +345,7 @@ impl Settings {
             keybinds: parse_keybinds(&v["keybinds"]),
             keep_screen_active: v["keepScreenActive"].as_bool().unwrap_or(false),
             timeline_detail: opencode_runtime::detail::Detail::from_json(&v["timelineDetail"]),
-            timeline_width: TimelineWidth::parse(v["timelineWidth"].as_str()),
+            chat_width: chat_width(v),
             background_activity: BackgroundActivity::parse(v["backgroundActivity"].as_str()),
             wrap_code_blocks: v["wrapCodeBlocks"].as_bool().unwrap_or(false),
             scroll_to_bottom_on_submit: v["scrollToBottomOnSubmit"].as_bool().unwrap_or(d.scroll_to_bottom_on_submit),
@@ -526,6 +531,18 @@ pub fn close_settings(host: &mut dyn SettingsHost) {
 }
 
 /// Changes preferences, persists only touched keys, and notifies sibling windows.
+/// The stored width, else the one the old Timeline width choice (`timelineWidth`) stood for.
+fn chat_width(v: &Value) -> u16 {
+    match v["chatWidth"].as_u64() {
+        Some(w) => w.clamp(CHAT_WIDTH_MIN.into(), CHAT_WIDTH_MAX.into()) as u16,
+        None => match v["timelineWidth"].as_str() {
+            Some("focused") => CHAT_WIDTH_MIN,
+            Some("wide") => 952,
+            _ => CHAT_WIDTH_DEFAULT,
+        },
+    }
+}
+
 pub fn change_settings(host: &mut dyn SettingsHost, f: impl FnOnce(&mut Settings)) {
     let before = host.settings().to_json();
     f(host.settings_mut());
@@ -632,4 +649,19 @@ pub fn poll(host: &mut dyn SettingsHost, tx: &mut Tx) -> bool {
     }
     changed |= pages::projects::poll(host);
     changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chat_width_follows_the_old_choice_until_set() {
+        let width = |v: Value| Settings::from_json(&v).chat_width;
+        assert_eq!(width(json!({})), 696);
+        assert_eq!(width(json!({ "timelineWidth": "focused" })), 440);
+        assert_eq!(width(json!({ "timelineWidth": "wide" })), 952);
+        assert_eq!(width(json!({ "timelineWidth": "wide", "chatWidth": 800 })), 800);
+        assert_eq!(width(json!({ "chatWidth": 9000 })), CHAT_WIDTH_MAX);
+    }
 }
