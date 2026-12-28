@@ -67,16 +67,11 @@ impl AttachmentsHost for App {
     }
 
     fn on_attachment_added(&mut self) {
-        crate::session::composer::image_chips::added(self);
         self.kernel.slots.get_mut(&crate::mentions::MENTIONS).invalidate_cache();
     }
 
     fn on_attachment_replaced(&mut self, file: &opencode_kit::model::Attachment, path: &str) {
-        crate::session::composer::image_chips::rekey(
-            self,
-            &opencode_kit::prompt::inline_attachment_key(file),
-            &opencode_kit::prompt::path_attachment_key(path),
-        );
+        rekey_attachment_pill(self, file, &opencode_kit::prompt::path_attachment_key(path));
         self.kernel.slots.get_mut(&crate::mentions::MENTIONS).invalidate_cache();
         self.suggest_edited();
     }
@@ -189,6 +184,21 @@ rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
         }
     }),
 ]);
+
+/// Points any `@` pill the user made for the inline attachment `old` at `new_key`, so it survives
+/// the attachment's bytes changing.
+pub(crate) fn rekey_attachment_pill(s: &mut App, old: &opencode_kit::model::Attachment, new_key: &str) {
+    let old = format!("attachment:{}", opencode_kit::prompt::inline_attachment_key(old));
+    if s.composer.pills().any(|(_, id)| id == old) {
+        let mut marks = s.composer.marks().to_vec();
+        for mark in &mut marks {
+            if let rune::Mark::Pill(id) = &mut mark.mark && *id == old {
+                *id = format!("attachment:{new_key}");
+            }
+        }
+        s.composer.set_marks(marks);
+    }
+}
 
 /// Live Shift key state for `Shift+Click` on the composer's Send button.
 pub(crate) static SHIFT_HELD: opencode_kernel::Slot<bool> = opencode_kernel::Slot::new();
@@ -406,8 +416,7 @@ impl Feature<App> for ComposerInputFeature {
             .register_slot(&crate::prompt_history::PROMPTS)
             .register_slot(&crate::suggestions::SUGGEST)
             .register_slot(&crate::add_menu::ADD_MENU)
-            .register_slot(&crate::session::composer::annotate::ANNOTATE)
-            .register_slot(&crate::session::composer::image_chips::IMAGE_LINKS);
+            .register_slot(&crate::session::composer::annotate::ANNOTATE);
         #[cfg(target_os = "windows")]
         builder.register_slot(&crate::session::composer::win_clipboard::PENDING);
         builder.add_setup("composer_input.attach_waker", |s, waker| s.composer_ext.attach.set_waker(waker));
@@ -446,7 +455,6 @@ impl Feature<App> for ComposerInputFeature {
                 |s, _, tx| {
                     let changed = s.poll_uploads(tx);
                     let changed = changed | crate::session::composer::annotate::poll(s, tx);
-                    let changed = changed | crate::session::composer::image_chips::observe(s);
                     #[cfg(target_os = "windows")]
                     let changed = changed | crate::session::composer::win_clipboard::poll(s, tx);
                     changed

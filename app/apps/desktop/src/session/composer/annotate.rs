@@ -150,16 +150,14 @@ fn fail(s: &mut App, why: impl Into<String>) {
 }
 
 fn replace(s: &mut App, old: &Attachment, new: Attachment, keep: Option<(Attachment, Vec<Mark>)>) {
-    let files = &mut s.composer_ext.attach.files;
-    let Some(i) = files.iter().position(|f| f.name == old.name && f.media == old.media && Arc::ptr_eq(&f.bytes, &old.bytes))
+    let Some(i) = s.composer_ext.attach.files.iter().position(|f| f.name == old.name && f.media == old.media && Arc::ptr_eq(&f.bytes, &old.bytes))
     else {
         fail(s, t!("pishift.annotate.gone"));
         return;
     };
-    let key = opencode_kit::prompt::inline_attachment_key(&new);
+    crate::session::composer::attachments::rekey_attachment_pill(s, old, &opencode_kit::prompt::inline_attachment_key(&new));
     let result = new.bytes.clone();
-    files[i] = new;
-    crate::session::composer::image_chips::replaced(s, opencode_kit::prompt::inline_attachment_key(old), key);
+    s.composer_ext.attach.files[i] = new;
     s.kernel.slots.get_mut(&crate::mentions::MENTIONS).invalidate_cache();
     s.suggest_edited();
     if let Some((source, marks)) = keep {

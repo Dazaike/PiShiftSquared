@@ -10,8 +10,8 @@ use crate::images::{Fetched, Strip, identity, opens};
 use crate::palette::Pal;
 use crate::user_parts::{CARD_SUBTITLE, CARD_TITLE};
 
-/// Image and loading footprint: small, since its chip in the text shows the picture too.
-const THUMB: (f32, f32) = (44.0, 32.0);
+/// Image and loading footprint (OpenCode 26f2522e60, `packages/app/src/composer/editor/editor.tsx`).
+const THUMB: (f32, f32) = (78.0, 52.0);
 
 mod ops {
     use opencode_kit::model::Attachment;

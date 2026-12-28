@@ -17,9 +17,10 @@ const LINE_W: f32 = 14.0;
 const LINE_H: f32 = 2.0;
 const LABEL_CHARS: usize = 120;
 
-/// `None` with fewer than two prompts, in a narrow window, or where the gutter is too thin.
+/// `None` when turned off, with fewer than two prompts, in a narrow window, or where the gutter
+/// is too thin.
 pub(super) fn mount(s: &App, p: &Pal, shown: &str, content_w: f32) -> Option<El> {
-    if s.narrow() {
+    if !s.settings.message_lines || s.narrow() {
         return None;
     }
     let [width, _] = rune::memo::layout_size("timeline-area")?;

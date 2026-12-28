@@ -83,12 +83,6 @@ pub fn active_mention_range(edit: &TextEdit, query: &str) -> Option<Range<usize>
     (edit.text.get(start..caret)?.strip_prefix('@') == Some(query)).then_some(start..caret)
 }
 
-/// Whether `label` is what the composer calls an attached image (`Image1`), which its pill shows
-/// without an `@`.
-pub fn is_image_label(label: &str) -> bool {
-    label.strip_prefix("Image").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-}
-
 /// Inserts an inline `@<label>` pill for attachment `attachment_id` at `replace_range` (or the
 /// current caret/selection), adding leading/trailing spaces only when needed and stepping past an
 /// existing space/tab without crossing a newline (`insertAttachmentMention`, `prompt-parts.ts`,
@@ -112,7 +106,7 @@ pub fn insert_attachment_mention(
     let trailing_space = after_char.is_none_or(|c| !c.is_whitespace());
     let step_existing_space = !trailing_space && matches!(after_char, Some(' ' | '\t'));
     let pill_id = ["attachment:", attachment_id].concat();
-    let content = [if is_image_label(label) { "" } else { "@" }, label].concat();
+    let content = ["@", label].concat();
     edit.undo_group(|e| {
         if leading_space {
             e.set_selection(start, end);

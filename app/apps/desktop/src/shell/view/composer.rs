@@ -168,8 +168,7 @@ fn composer_attachment_pairs(app: &App) -> Vec<(String, String)> {
         .attach
         .files
         .iter()
-        .map(opencode_kit::prompt::inline_attachment_key)
-        .zip(crate::session::composer::image_chips::names(&app.composer_ext.attach.files))
+        .map(|f| (opencode_kit::prompt::inline_attachment_key(f), f.name.clone()))
         .chain(app.composer_ext.attach.paths.iter().map(|p| (opencode_kit::prompt::path_attachment_key(&p.path), p.name.clone())))
         .collect()
 }
@@ -359,9 +358,6 @@ impl ComposerHost for App {
         Some(self.kernel.slots.untracked(&crate::queue::QUEUE_OPS).next_card_key(file))
     }
     fn composer_remove_attachment(&mut self, id: &str) {
-        if crate::session::composer::image_chips::remove(self, id) {
-            return;
-        }
         let removed_keys: Vec<String> = self
             .composer_ext
             .attach
@@ -401,29 +397,10 @@ impl ComposerHost for App {
         if !crate::dropzone::accepts_attachments(self) {
             return false;
         }
-        let is_image = a.mime.starts_with("image/");
-        let should_mention = is_image && !self.composer_shell_mode();
-        let existing_key = self
-            .composer_ext
-            .attach
-            .files
-            .iter()
-            .find(|f| f.bytes == a.bytes && f.media == a.media)
-            .map(opencode_kit::prompt::inline_attachment_key);
-        let att_key = if let Some(key) = existing_key {
-            if !should_mention {
-                crate::status_toast::say(self, t!("prompt.toast.attachmentDuplicate.title"), "");
-            }
-            Some(key)
+        if self.composer_ext.attach.files.iter().any(|f| f.bytes == a.bytes && f.media == a.media) {
+            crate::status_toast::say(self, t!("prompt.toast.attachmentDuplicate.title"), "");
         } else {
-            let key = opencode_kit::prompt::inline_attachment_key(&a);
             self.composer_ext.attach.files.push(a);
-            Some(key)
-        };
-        if should_mention
-            && let Some(key) = att_key
-        {
-            crate::session::composer::image_chips::add_chip(self, &key);
         }
         self.kernel.slots.get_mut(&crate::mentions::MENTIONS).invalidate_cache();
         self.suggest_edited();
@@ -433,56 +410,8 @@ impl ComposerHost for App {
         if !crate::dropzone::accepts_attachments(self) {
             return false;
         }
-        let normal = !self.composer_shell_mode();
         for path in files {
-            let before_inline = self.composer_ext.attach.files.len();
-            let before_paths = self.composer_ext.attach.paths.len();
-            let is_image_ext = crate::attachments::native_mime(path).is_some_and(|m| m.starts_with("image/"));
-            let path_str = path.to_string_lossy().into_owned();
-            let normalized: std::path::PathBuf = path.components().collect();
-            let norm_str = normalized.to_string_lossy();
-            let existing_dir = self
-                .composer_ext
-                .attach
-                .paths
-                .iter()
-                .any(|p| (p.path == path_str || p.path == norm_str.as_ref()) && p.mime == opencode_kit::prompt::DIRECTORY_MIME);
-            let existing_image_path_key = self
-                .composer_ext
-                .attach
-                .paths
-                .iter()
-                .find(|p| p.path == path_str && p.mime.starts_with("image/"))
-                .map(|p| opencode_kit::prompt::path_attachment_key(&p.path));
             self.attach_path(path);
-            let added_image_key = if self.composer_ext.attach.files.len() > before_inline {
-                // Attaching it gave it its chip.
-                None
-            } else if self.composer_ext.attach.paths.len() > before_paths {
-                self.composer_ext
-                    .attach
-                    .paths
-                    .last()
-                    .filter(|p| p.mime.starts_with("image/"))
-                    .map(|p| opencode_kit::prompt::path_attachment_key(&p.path))
-            } else if is_image_ext && !existing_dir {
-                existing_image_path_key.or_else(|| {
-                    let name = crate::attachments::name_of(path);
-                    self.composer_ext
-                        .attach
-                        .files
-                        .iter()
-                        .find(|f| f.name == name && f.mime.starts_with("image/"))
-                        .map(opencode_kit::prompt::inline_attachment_key)
-                })
-            } else {
-                None
-            };
-            if normal
-                && let Some(key) = added_image_key
-            {
-                crate::session::composer::image_chips::add_chip(self, &key);
-            }
         }
         self.kernel.slots.get_mut(&crate::mentions::MENTIONS).invalidate_cache();
         true
@@ -620,7 +549,6 @@ impl ComposerHost for App {
         // `FallbackText::apply` paste, field-menu undo/redo/paste plain, touch Return, and `!`
         // shell mode); instant commits such as suggestion toggles ignore `follow_edge`.
         tx.follow_edge();
-        let relinked = crate::session::composer::image_chips::edited(self);
         let before = composer_on_change_guards(self);
         crate::dictation::dismiss_error(self);
         crate::plugin_host::services::composer_state::on_composer_edit(self);
@@ -639,8 +567,7 @@ impl ComposerHost for App {
         }
         crate::quote::typed(self, tx);
         self.suggest_input(tx);
-        if !relinked
-            && !self.composer_docked_actions()
+        if !self.composer_docked_actions()
             && !self.settings_open()
             && composer_on_change_guards(self) == before
             && !self.kernel.slots.untracked(&crate::suggestions::SUGGEST).state.is_open()

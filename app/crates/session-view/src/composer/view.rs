@@ -545,7 +545,6 @@ fn prompt_pad_version<S: ComposerHost>(s: &S, p: &Pal, prep: &PromptPadPrep<'_>)
     if composing {
         (edit.preedit(), edit.preedit_target(), edit.preedit_clauses()).hash(&mut h);
     }
-    chip_pictures(s, edit).len().hash(&mut h);
     let inline = s.composer_attachments();
     inline.len().hash(&mut h);
     for f in inline {
@@ -567,7 +566,6 @@ fn prompt_pad_version<S: ComposerHost>(s: &S, p: &Pal, prep: &PromptPadPrep<'_>)
 }
 
 fn finish_prompt_pad<S: ComposerHost>(s: &S, p: &Pal, prep: PromptPadPrep<'_>) -> El {
-    let pictures = chip_pictures(s, prep.edit);
     let prompt = prompt_field_face(
         p,
         PromptFieldSpec {
@@ -591,7 +589,6 @@ fn finish_prompt_pad<S: ComposerHost>(s: &S, p: &Pal, prep: PromptPadPrep<'_>) -
         s.composer_attachments(),
         s.composer_path_attachments(),
     ))
-    .pill_image(move |id| pictures.iter().find(|(chip, _)| chip == id).map(|(_, px)| px.clone()))
     .on_pill_secondary(S::composer_on_pill_secondary)
     .field_menu(field_menu::build::<S>, field_menu::pick::<S>)
     .on_input_change(S::composer_on_change)
@@ -604,24 +601,6 @@ fn finish_prompt_pad<S: ComposerHost>(s: &S, p: &Pal, prep: PromptPadPrep<'_>) -
         }
     });
     prompt_pad_frame(p, prompt, prep.fade, prep.ghost, prep.empty)
-}
-
-/// Each image chip's tiny picture, by pill id, once decoded.
-fn chip_pictures<S: ComposerHost>(s: &S, edit: &TextEdit) -> Vec<(String, rune::Pixels)> {
-    if edit.pills().next().is_none() {
-        return Vec::new();
-    }
-    s.composer_attachments()
-        .iter()
-        .filter(|f| f.mime.starts_with("image/"))
-        .filter_map(|f| {
-            let img = s.media_store().image_sized(f, 24.0)?;
-            (img.is_ready() && img.error().is_none()).then(|| {
-                let id = format!("attachment:{}", opencode_kit::prompt::inline_attachment_key(f));
-                (id, img.pixels().clone())
-            })
-        })
-        .collect()
 }
 
 fn build_prompt_pad<S: ComposerHost>(s: &S, p: &Pal, scope: &str) -> El {

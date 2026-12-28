@@ -1824,6 +1824,8 @@
   "pishift.annotate.undo": "Undo",
   "pishift.settings.chatWidth.description": "How wide the chat and composer are",
   "pishift.settings.chatWidth.title": "Chat width",
+  "pishift.settings.messageLines.description": "Short lines beside the chat that jump to your messages",
+  "pishift.settings.messageLines.title": "Message lines",
   "pishift.settings.thinkingSlider.description": "Which way the thinking effort slider stands",
   "pishift.settings.thinkingSlider.tall": "Tall",
   "pishift.settings.thinkingSlider.title": "Thinking slider",

@@ -86,6 +86,9 @@ pub(crate) const PREFERENCES: &[PreferenceRow] = &[
     )
     .section(TIMELINE)
     .keywords("capsule panel subagent shell background activity position alignment hidden left center right"),
+    timeline_switch("settings-message-lines", "message-lines-switch", key!("pishift.settings.messageLines.title"), key!("pishift.settings.messageLines.description"), |s| s.message_lines, |x, on| x.message_lines = on)
+        .keywords("message prompt lines rail jump gutter side hide")
+        .label_static(),
     timeline_switch("settings-fold-user-messages", "fold-user-switch", key!("settings.timeline.row.foldUserMessages.title"), key!("settings.timeline.row.foldUserMessages.description"), |s| s.fold_user, |x, on| x.fold_user = on)
         .keywords("fold collapse long messages prompts read more")
         .label_static(),

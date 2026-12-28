@@ -8,7 +8,8 @@ use opencode_kit::json::lenient::{
     KeyStr, StrictIgnored, StrictLenientStr, StrictLenientString, lenient_arms, strict_drain_map,
     strict_drain_seq,
 };
-use rune::{El, TextStyle, Tx, col, row, text};
+use rune::{El, TextStyle, Tx, col, icon, row, text};
+use rune_theme_opencode::icons as ic;
 use serde::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 
 use crate::TimelineHost;
@@ -498,32 +499,43 @@ pub(crate) fn view_state<S: TimelineHost>(s: &S, p: &Pal, session: &str, id: &st
     let all = s.expanded().contains(&show_all);
     let failed = matches!(state, State::Failed);
     let (adds, dels) = ready.as_ref().map_or((0, 0), |(_, summary)| (summary.adds, summary.dels));
-    let mut head = row().key("turn-diff-head").w_full().h(24.0).gap(8.0).center_y()
-        .child(text(opencode_i18n::plural!("ui.sessionTurn.diffs.changed", count)).font(TITLE.features("'tnum' 1")).color(p.text));
+    // Open = the whole list is folded away; an untouched card shows it.
+    let hide = format!("turn-diff-hide:{id}");
+    let hidden = s.expanded().contains(&hide);
+    let title = opencode_i18n::plural!("ui.sessionTurn.diffs.changed", count);
+    let chevron = if hidden { icon(&ic::CHEVRON_RIGHT, 14.0).mirror_in_rtl() } else { icon(&ic::CHEVRON_DOWN, 14.0) };
+    let row_key = fold_key.clone();
+    let mut toggle = row().key("turn-diff-toggle").role("button").label(title.to_string()).expanded(!hidden).h(24.0).gap(8.0).center_y().radius(4.0).focus_default(p)
+        .on_press(move |s: &mut S, tx: &mut Tx| {
+            crate::disclosure::press_fold(s, tx, &hide, &row_key, &row_key, 0.0);
+        })
+        .child(text(title).font(TITLE.features("'tnum' 1")).color(p.text));
     if adds > 0 || dels > 0 {
-        head = head.child(row().key("changes").gap(8.0).center_y()
+        toggle = toggle.child(row().key("changes").gap(8.0).center_y()
             .child(rune::el::text_fmt(format_args!("+{adds}")).dir(rune::Direction::Ltr).font(COUNT).color(p.success))
             .child(rune::el::text_fmt(format_args!("-{dels}")).dir(rune::Direction::Ltr).font(COUNT).color(p.danger)));
     }
+    let mut head = row().key("turn-diff-head").w_full().h(24.0).gap(8.0).center_y()
+        .child(toggle.child(chevron.key("chevron").color(p.icon_muted)));
     if failed {
         head = head.child(text(opencode_i18n::t!("ui.sessionTurn.diffs.failed")).key("turn-diff-error").font(NOTE).color(p.faint).truncate().shrink().min_w(0.0));
     }
     let overflow = ready.as_ref().is_some_and(|(_, summary)| summary.unique > LIMIT);
-    if failed || overflow {
+    if failed || (overflow && !hidden) {
         let (session, from) = (session.to_owned(), from.to_owned());
         let retry = failed.then(|| text(opencode_i18n::t!("ui.sessionTurn.diffs.retry")).key("turn-diff-retry").role("button").label_static(opencode_i18n::t!("ui.sessionTurn.diffs.retry")).font(ACTION).color(p.accent).radius(4.0).focus_default(p)
             .on_press(move |s: &mut S, tx: &mut Tx| {
                 tx.instant();
                 s.retry_turn_diff(&session, &from);
             }));
-        let more = overflow.then(|| text(if all { opencode_i18n::t!("ui.sessionTurn.diffs.showLess") } else { opencode_i18n::t!("ui.sessionTurn.diffs.showAll") }).key("turn-diff-all").role("button").font(ACTION).color(p.accent).radius(4.0).focus_default(p)
+        let more = (overflow && !hidden).then(|| text(if all { opencode_i18n::t!("ui.sessionTurn.diffs.showLess") } else { opencode_i18n::t!("ui.sessionTurn.diffs.showAll") }).key("turn-diff-all").role("button").font(ACTION).color(p.accent).radius(4.0).focus_default(p)
             .on_press(move |s: &mut S, tx: &mut Tx| {
                 crate::disclosure::press_fold(s, tx, &show_all, &fold_key, &fold_key, 0.0);
             }));
         head = head.child(rune::spacer()).child(row().gap(12.0).center_y().children(retry).children(more));
     }
     let mut c = col().key("session-turn-diffs").w_full().gap(8.0).pt(pt).child(head);
-    if let Some((d, summary)) = ready {
+    if let Some((d, summary)) = ready.filter(|_| !hidden) {
         // The first five unique changed files always stand (keeping any later duplicate-path
         // entries for those five merged). Shutting, only the ones past them fold away, in a
         // wrapper of no height under the row's clip: the row springs from N files to five rather
