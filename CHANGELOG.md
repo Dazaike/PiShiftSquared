@@ -1,5 +1,23 @@
 # Changelog
 
+## [v2.0.5] - 2026-12-27
+
+### Added
+- Annotate an image before you send it: hover its thumbnail and click the pencil to draw on it, drop numbered markers, or black out private details. (`a33a5d7`)
+- Hand a chat off to a new one: type `/handoff`, with a focus if you like, or pick Hand off to New Chat from a chat's menu. omp writes a summary, a new chat opens from it and the old chat is left as it is. (`a33a5d7`)
+- Side chat: open another chat in a side panel tab beside the one you are in, read it as it streams and reply to it. (`a33a5d7`)
+- Keep or Undo each change in the Changed files card, and omp is told what you undid. Files that omp wrote whole now show their changes too. (`a33a5d7`)
+- Live preview: the agent can show an HTML page or a localhost dev server in the side panel, which reloads as files change. (`a33a5d7`)
+- A column of short lines beside the chat, one for each of your messages: hover to read its first line, click to jump to it. (`a33a5d7`)
+- omp's guess at your next message shows as faint text in the empty composer when omp's predictions are on. Tab or the right arrow writes it in without sending it. (`a33a5d7`)
+
+### Changed
+- An attached image shows in your text as a small Image1, Image2 chip with its picture instead of `@filename`. Removing the chip or the thumbnail removes both, and the thumbnails are smaller. (`a33a5d7`)
+- Timeline width is now a Chat width slider in Settings, in place of the three fixed widths. (`a33a5d7`)
+
+### Fixed
+- Updating omp from PiShift² updates the omp that PiShift² runs, even when another omp comes first on your PATH. (`a33a5d7`)
+
 ## [v2.0.4] - 2026-12-25
 
 ### Fixed
