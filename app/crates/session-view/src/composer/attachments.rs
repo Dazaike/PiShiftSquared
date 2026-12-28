@@ -393,6 +393,29 @@ pub fn paste<S: ComposerHost>(s: &mut S, content: &ClipboardContent, tx: &mut Tx
     false
 }
 
+/// `Ctrl+Shift+V`: attaches the clipboard's text as `pasted-text-N.txt` instead of typing it.
+/// `false` when nothing was attached (no text, copied files, shell mode, or no room for
+/// attachments), so the caller pastes as usual.
+pub fn paste_as_file<S: ComposerHost>(s: &mut S, content: &ClipboardContent, tx: &mut Tx) -> bool {
+    let text = content.text();
+    if s.composer_shell_mode() || text.is_empty() || !content.files().is_empty() {
+        return false;
+    }
+    if text.len() > MAX_BYTES {
+        let desc = opencode_i18n::t!("desktop.picker.error.sizeLimit", limit = MAX_BYTES >> 20);
+        s.composer_paste_rejected(opencode_i18n::t!("rune.attach.failed"), &desc);
+        tx.instant();
+        return true;
+    }
+    let name = next_pasted_name("text", "txt", |name| s.composer_attachments().iter().any(|a| a.name == name));
+    let attached = s.composer_paste_attachment(Attachment { mime: "text/plain".into(), name, bytes: text.as_bytes().into(), media: None });
+    if attached {
+        tx.animated();
+        tx.follow_edge();
+    }
+    attached
+}
+
 /// Deduplicating push helper for a host's `Vec<Attachment>`; returns `true` if inserted.
 pub fn push_unique(list: &mut Vec<Attachment>, a: Attachment) -> bool {
     if list.iter().any(|f| f.bytes == a.bytes && f.media == a.media) {

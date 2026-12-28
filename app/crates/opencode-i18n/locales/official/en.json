@@ -1822,6 +1822,7 @@
   "pishift.annotate.pen": "Draw",
   "pishift.annotate.saving": "Saving…",
   "pishift.annotate.undo": "Undo",
+  "pishift.composer.pasteAsFile": "Paste as file",
   "pishift.settings.chatWidth.description": "How wide the chat and composer are",
   "pishift.settings.chatWidth.title": "Chat width",
   "pishift.settings.messageLines.description": "Short lines beside the chat that jump to your messages",

@@ -1,6 +1,7 @@
 //! Typing or pasting on a page with a composer when nothing that takes text has focus goes to the
 //! composer, as Desktop's `session/composer/region.tsx` does: a printable key focuses it and lands
-//! at the end, and ⌘V / Ctrl+V (or Shift+Insert off macOS) pastes there (files and media attach).
+//! at the end, ⌘V / Ctrl+V (or Shift+Insert off macOS) pastes there (files and media attach), and
+//! ⇧⌘V / Ctrl+Shift+V attaches the clipboard's text there as a file.
 //! Every other handler sees the key first, so shortcuts, focused fields and open menus keep theirs.
 //!
 //! Native focused-composer and context-menu pastes also enter through [`request_paste_focused`] /
@@ -85,6 +86,11 @@ pub(crate) fn key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
         request_paste(s, false, tx);
         return true;
     }
+    if tx.focused().is_none() && opencode_ui::keymap::Bind::PastePlain.matches_tx(ev, tx) {
+        s.focus_for_stray_key(tx);
+        request_paste_file(s, false, tx);
+        return true;
+    }
     // Space pages the timeline in Desktop; it never starts a prompt.
     let Key::Text(text) = &ev.key else { return false };
     if ev.mods.cmd || ev.mods.ctrl || ev.mods.logo {
@@ -122,6 +128,17 @@ pub(crate) fn request_paste_focused(s: &App, tx: &mut Tx) {
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn request_paste_menu(s: &App, tx: &mut Tx) {
     request_paste(s, false, tx);
+}
+
+/// `Ctrl+Shift+V` in the composer: clipboard text becomes an attached file, and anything that
+/// already is one pastes as usual.
+pub(crate) fn request_paste_file(s: &App, require_focused: bool, tx: &mut Tx) {
+    let draft = paste_target(s);
+    tx.read_clipboard(move |s: &mut App, content, tx| {
+        if can_paste_in(s, &draft, require_focused) && !attachments::paste_as_file(s, content, tx) {
+            paste(s, content, draft, require_focused, tx);
+        }
+    });
 }
 
 fn paste_target(s: &App) -> Option<String> {
