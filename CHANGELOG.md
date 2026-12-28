@@ -1,5 +1,14 @@
 # Changelog
 
+## [v2.0.7] - 2026-12-28
+
+### Added
+- Ctrl+Shift+V in the composer attaches the copied text as a file, such as pasted-text-1.txt, instead of typing it into your message. (`d762177`)
+- A Paste as file item in the composer right-click menu. (`d762177`)
+
+### Changed
+- Paste as plain text in that menu no longer has the Ctrl+Shift+V shortcut. Other text boxes still paste plain text with it. (`d762177`)
+
 ## [v2.0.6] - 2026-12-28
 
 ### Added
