@@ -1,5 +1,14 @@
 # Changelog
 
+## [v2.0.6] - 2026-12-28
+
+### Added
+- A Message lines switch in Settings > General > Timeline hides the lines beside the chat. (`c85f01f`)
+- Click the Changed files title to collapse its list of files, and click it again to open it. (`c85f01f`)
+
+### Fixed
+- Pasting or attaching an image no longer adds "Image1" to your message. The composer shows just its thumbnail, back at the larger size. (`c85f01f`)
+
 ## [v2.0.5] - 2026-12-27
 
 ### Added
