@@ -1,14 +1,14 @@
 /**
- * What the omps the bridge starts have running. On Windows each chat has a job object its omps are
- * put in, so everything they start stays that chat's: detached processes too, and across omp
- * restarts. The jobs set no limits; they only say which processes are whose. omp's per-user daemon,
- * shared with the user's terminal, is never killed; shutting down stops what it holds for no
- * session, and it then exits by itself. Elsewhere all of this does nothing.
+ * What the omps the bridge starts have running. Each chat has a job holding everything its omps
+ * start: detached processes too, and across omp restarts. On Windows that is a job object (no
+ * limits; it only says which processes are whose), on Linux an environment mark the processes
+ * inherit. omp's per-user daemon, shared with the user's terminal, is never killed; shutting down
+ * stops what it holds for no session, and it then exits by itself. Elsewhere all of this does nothing.
  */
 
 import { dlopen, ptr } from "bun:ffi";
 import { execFile } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolveTranscript } from "../src/main/transcript";
 import { readSessionHeader } from "./history";
@@ -18,7 +18,10 @@ const UNITS_TTL_MS = 5000;
 const OMP_TIMEOUT_MS = 10_000;
 const COMMAND_CHARS = 300;
 const DAEMON = /\s__omp_worker_daemon(?=\s|"|$)/;
-const APP = "PiShiftSquared.exe";
+/** The app's own process, as Windows and as Linux name it. */
+const APP: Partial<Record<string, true>> = { "PiShiftSquared.exe": true, PiShiftSquared: true };
+/** The environment variable that marks what an omp started, on Linux. */
+export const JOB_ENV = "PISHIFT_JOB";
 /** Daemon unit states with nothing left to stop. */
 const ENDED: Partial<Record<string, true>> = { exited: true, failed: true };
 /** Unit kinds the daemon keeps running for minutes after their last session: MCP servers and model workers. */
@@ -209,7 +212,94 @@ function load() {
   };
 }
 
-const win = process.platform === "win32" ? load() : undefined;
+/** The same operations from `/proc`: a job is the set of marks (`JOB_ENV`) of a chat's omps. */
+export function loadLinux() {
+  const jobs: Set<string>[] = [];
+
+  /** A file of `/proc/<pid>`; empty once the process is gone, or when it is another user's. */
+  const proc = (pid: number, file: string): string => {
+    try {
+      return readFileSync(`/proc/${pid}/${file}`, "utf8");
+    } catch {
+      return "";
+    }
+  };
+
+  /** Undefined for a process that is gone or only waits to be reaped. */
+  const row = (pid: number): ProcessRow | undefined => {
+    // `pid (name) state parent …`; the name may itself hold spaces and brackets.
+    const stat = proc(pid, "stat");
+    const end = stat.lastIndexOf(")");
+    const [state, parent] = stat.slice(end + 2).split(" ", 2);
+    if (end < 0 || state === "Z") return undefined;
+    return { parent: Number(parent), name: stat.slice(stat.indexOf("(") + 1, end) };
+  };
+
+  const mark = (pid: number): string | undefined =>
+    proc(pid, "environ")
+      .split("\0")
+      .find((entry) => entry.startsWith(`${JOB_ENV}=`))
+      ?.slice(JOB_ENV.length + 1);
+
+  const marked = (job: number, pid: number): boolean => {
+    const found = mark(pid);
+    return found !== undefined && jobs[job]!.has(found);
+  };
+
+  const table = (): Map<number, ProcessRow> => {
+    const rows = new Map<number, ProcessRow>();
+    for (const name of readdirSync("/proc")) {
+      const pid = Number(name);
+      if (!pid) continue;
+      const found = row(pid);
+      if (found) rows.set(pid, found);
+    }
+    return rows;
+  };
+
+  return {
+    assign(job: number | undefined, pid: number): number | undefined {
+      const found = mark(pid);
+      if (found === undefined) return job;
+      const into = job ?? jobs.push(new Set()) - 1;
+      jobs[into]!.add(found);
+      return into;
+    },
+
+    /** The marked processes, and what they started with an environment of its own. */
+    members(job: number): number[] {
+      const rows = table();
+      return [...descendants(rows, [...rows.keys()].filter((pid) => marked(job, pid)))].filter((pid) => rows.has(pid));
+    },
+
+    table,
+
+    command(pid: number): string {
+      return proc(pid, "cmdline").replaceAll("\0", " ").trimEnd();
+    },
+
+    memory(pid: number): number {
+      return Number(/^VmRSS:\s+(\d+)/m.exec(proc(pid, "status"))?.[1] ?? 0) * 1024;
+    },
+
+    /** Kills `pid`; with `job`, only if it or what started it is marked, so a reused ID is never hit. */
+    terminate(pid: number, job?: number): boolean {
+      if (job !== undefined) {
+        let each = pid;
+        while (each > 1 && !marked(job, each)) each = row(each)?.parent ?? 0;
+        if (each <= 1) return false;
+      }
+      try {
+        process.kill(pid, "SIGKILL");
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  };
+}
+
+const os = process.platform === "win32" ? load() : process.platform === "linux" ? loadLinux() : undefined;
 
 /** `roots` and everything started from them that is still running. */
 function descendants(table: Map<number, ProcessRow>, roots: number[]): Set<number> {
@@ -237,7 +327,7 @@ export function spared(
   self: number,
 ): Set<number> {
   const roots = [...daemons];
-  for (const [pid, row] of table) if (row.name === APP) roots.push(pid);
+  for (const [pid, row] of table) if (APP[row.name]) roots.push(pid);
   for (const unit of units) {
     if (unit.kind !== "external" && !(unit.kind === "proc" && owners.has(unit.owner!))) roots.push(...unit.pids);
   }
@@ -251,15 +341,15 @@ export function spared(
 }
 
 function daemonsIn(table: Map<number, ProcessRow>): number[] {
-  return [...table.keys()].filter((pid) => DAEMON.test(win!.command(pid)));
+  return [...table.keys()].filter((pid) => DAEMON.test(os!.command(pid)));
 }
 
 /** Kills `pid` and what it started, sparing omp's daemon; false where this can't be done. */
 export function killTree(pid: number): boolean {
-  if (!win) return false;
-  const table = win.table();
+  if (!os) return false;
+  const table = os.table();
   const daemon = descendants(table, daemonsIn(table));
-  for (const each of descendants(table, [pid])) if (!daemon.has(each)) win.terminate(each);
+  for (const each of descendants(table, [pid])) if (!daemon.has(each)) os.terminate(each);
   return true;
 }
 
@@ -279,7 +369,7 @@ export class Processes {
 
   /** An omp just spawned for `chat`, before it has started anything. */
   assign(chat: string, pid: number): void {
-    const job = win?.assign(this.jobs.get(chat), pid);
+    const job = os?.assign(this.jobs.get(chat), pid);
     if (job !== undefined) this.jobs.set(chat, job);
   }
 
@@ -291,19 +381,19 @@ export class Processes {
   }
 
   async list(): Promise<ProcessListing> {
-    if (!win) return { chats: [], shared: [] };
+    if (!os) return { chats: [], shared: [] };
     const units = await this.units();
     const owners = this.owners(units);
-    const table = win.table();
+    const table = os.table();
     const daemons = daemonsIn(table);
     const keep = spared(table, daemons, units, owners, process.pid);
     const entry = (pid: number): ProcessEntry => {
-      const command = win.command(pid);
+      const command = os.command(pid);
       return {
         pid,
         name: table.get(pid)!.name,
         command: command.length > COMMAND_CHARS ? `${command.slice(0, COMMAND_CHARS)}…` : command,
-        memory: win.memory(pid),
+        memory: os.memory(pid),
       };
     };
     const services = new Set<number>();
@@ -311,14 +401,14 @@ export class Processes {
     for (const chat of new Set([...this.sessions.keys(), ...this.jobs.keys()])) {
       if (!chat) continue;
       const job = this.jobs.get(chat);
-      const processes = job === undefined ? [] : win.members(job).filter((pid) => table.has(pid) && !keep.has(pid)).map(entry);
+      const processes = job === undefined ? [] : os.members(job).filter((pid) => table.has(pid) && !keep.has(pid)).map(entry);
       for (const unit of units) {
         const first = unit.pids.find((pid) => table.has(pid));
         if (unit.kind !== "proc" || owners.get(unit.owner!) !== chat || first === undefined) continue;
         let memory = 0;
         for (const pid of descendants(table, unit.pids)) {
           services.add(pid);
-          memory += win.memory(pid);
+          memory += os.memory(pid);
         }
         processes.push({ ...entry(first), name: unit.label, memory, unit: unit.id });
       }
@@ -336,7 +426,7 @@ export class Processes {
     target: { pid?: number; unit?: string },
     live: { ompPid(chat: string): number | undefined; release(chat: string): Promise<void> },
   ): Promise<boolean> {
-    if (!win) return false;
+    if (!os) return false;
     const units = await this.units(true);
     const owners = this.owners(units);
     if (target.unit !== undefined) {
@@ -348,13 +438,13 @@ export class Processes {
     const pid = target.pid!;
     for (const [chat, job] of this.jobs) {
       if (!chat) continue;
-      const members = new Set(win.members(job));
+      const members = new Set(os.members(job));
       if (!members.has(pid)) continue;
-      const table = win.table();
+      const table = os.table();
       const keep = spared(table, daemonsIn(table), units, owners, process.pid);
       if (keep.has(pid)) return false;
       if (live.ompPid(chat) === pid) await live.release(chat);
-      else for (const each of descendants(table, [pid])) if (members.has(each) && !keep.has(each)) win.terminate(each, job);
+      else for (const each of descendants(table, [pid])) if (members.has(each) && !keep.has(each)) os.terminate(each, job);
       return true;
     }
     return false;
@@ -365,17 +455,17 @@ export class Processes {
    * the daemon's MCP servers and model workers that no session holds anymore.
    */
   async shutdown(): Promise<void> {
-    if (!win) return;
+    if (!os) return;
     const units = await this.units(true);
     const owners = this.owners(units);
     await this.stopUnits(units.filter((unit) => unit.kind === "proc" && owners.has(unit.owner!)));
     // A process can start another while this runs, so look again until none are left.
     for (let pass = 0; pass < 3; pass++) {
-      const table = win.table();
+      const table = os.table();
       const keep = spared(table, daemonsIn(table), units, owners, process.pid);
       let killed = false;
       for (const job of this.jobs.values()) {
-        for (const pid of win.members(job)) if (!keep.has(pid) && win.terminate(pid, job)) killed = true;
+        for (const pid of os.members(job)) if (!keep.has(pid) && os.terminate(pid, job)) killed = true;
       }
       if (!killed) break;
     }

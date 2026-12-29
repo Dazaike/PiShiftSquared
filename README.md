@@ -40,6 +40,12 @@ The setup is not signed, so Windows may ask if you are sure. You are.
 
 Allergic to installers? Take `PiShiftSquared-2.0.8-windows-x64.zip`, extract it and double-click `PiShiftSquared.cmd`. Not the `.exe` inside. That opens the app without the bridge, and then it has nobody to talk to.
 
+## Linux (preview)
+
+`no setup, no refunds`
+
+x64, glibc 2.35 or newer (Ubuntu 22.04 and later), with omp and Bun installed. Download the `PiShiftSquared-linux-x64` artifact from the latest "Linux build" run under Actions, extract the `.tar.gz` and run `./PiShiftSquared.sh`. Not the binary beside it, for the same reason as on Windows. There is no app update button, menu entry or admin restart on Linux.
+
 ## Build it yourself
 
 `for people who trust nobody`

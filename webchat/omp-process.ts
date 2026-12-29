@@ -1,9 +1,10 @@
 /** One `omp --mode rpc-ui` child: JSONL framing, protocol v2 chunks, request/response by id, shutdown. */
 
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { constants, setPriority } from "node:os";
 import { StringDecoder } from "node:string_decoder";
-import { killTree } from "./processes";
+import { JOB_ENV, killTree } from "./processes";
 import type { OmpFrame } from "./wire";
 
 const READY_TIMEOUT_MS = 60_000;
@@ -65,6 +66,8 @@ export class OmpProcess {
     for (const key of Object.keys(env)) if (key.startsWith("PISHIFT_")) delete env[key];
     // omp's local models run on the graphics card (DirectML); it falls back to the CPU by itself.
     if (process.platform === "win32") env.PI_TINY_DEVICE ??= "dml";
+    // What this omp starts inherits the mark, which is how Linux tells whose a process is.
+    if (process.platform === "linux") env[JOB_ENV] = randomUUID();
     // The model notes what each command is for, which the app shows as its name. omp asks for that
     // in its terminal, not over RPC.
     env.PI_INTENT_TRACING ??= "1";
