@@ -212,7 +212,7 @@ pub(crate) fn reasoning_in_row<S: TimelineHost>(
     let default_open = s
         .timeline_detail()
         .expanded(crate::detail::Category::Thinking)
-        || parts.iter().any(|p| p.streaming);
+        || (s.thought_popups() && parts.iter().any(|p| p.streaming));
     let closing = crate::disclosure::is_shutting(s, key);
     let meta = outline::reasoning_header_meta(parts, secs, streaming, open || closing);
     let open = open && meta.has_details;

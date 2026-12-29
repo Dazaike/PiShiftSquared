@@ -345,7 +345,7 @@ pub(super) fn memo_thought_row(
     let range = start + first.entry as usize..start + last.entry as usize + 1;
     let slice = &t.messages[start..range.end];
     let steps = steps_from_locs(group, slice, ctx.script_diffs)?;
-    let default_open = ctx.detail.expanded(Category::Thinking) || crate::turns::writing_thought(&steps, live);
+    let default_open = ctx.detail.expanded(Category::Thinking) || crate::turns::writing_thought(&steps, live && ctx.thought_popups);
     let Some(Step::Thought { msg, index, .. }) = steps.first() else {
         return None;
     };

@@ -187,6 +187,7 @@ pub(super) fn thoughts_in_row<S: TimelineHost>(
         live,
         thinking,
         &|| s.timeline_detail().expanded(Category::Thinking),
+        s.thought_popups(),
         &|key, parts, secs, thinking, open| {
             reasoning_in_row::<S>(
                 s,

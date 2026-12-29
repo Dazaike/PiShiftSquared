@@ -28,6 +28,7 @@ pub(super) struct RowCtxInputs<'a> {
     pub(super) flatten_cm: bool,
     pub(super) wrap_code: bool,
     pub(super) fold_user: bool,
+    pub(super) thought_popups: bool,
     pub(super) assistive: bool,
     pub(super) springing: bool,
     pub(super) transcript_media: bool,
@@ -123,6 +124,7 @@ pub(super) fn build_row_ctx(
         experiments_ver,
         [
             inp.fold_user,
+            inp.thought_popups,
             inp.assistive,
             narrow,
             inp.has_more_above,
@@ -147,6 +149,7 @@ pub(super) fn build_row_ctx(
         experiments_ver,
         table_knobs,
         fold_user: inp.fold_user,
+        thought_popups: inp.thought_popups,
         smooth_timeline: inp.smooth_timeline,
         reduced_motion: inp.reduced_motion,
         software_decorative_reduced,

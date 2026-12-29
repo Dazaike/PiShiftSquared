@@ -430,6 +430,7 @@ pub(super) fn thoughts_in_row_in(
     live: bool,
     thinking: bool,
     default_open: &dyn Fn() -> bool,
+    open_streaming: bool,
     render: &dyn Fn(&str, &[ThoughtPart<'_>], Option<i64>, bool, bool) -> El,
 ) -> El {
     let Some(Step::Thought {
@@ -464,7 +465,7 @@ pub(super) fn thoughts_in_row_in(
         .filter(|&ms| !thinking && ms >= 1000)
         .map(|ms| (ms as f64 / 1000.0).round() as i64);
     crate::disclosure::with_thought_key(msg, *index, |key| {
-        let open = is_open_in(expanded, key, default_open() || parts.iter().any(|p| p.streaming));
+        let open = is_open_in(expanded, key, default_open() || (open_streaming && parts.iter().any(|p| p.streaming)));
         render(key, parts, secs, thinking, open).key(key)
     })
 }

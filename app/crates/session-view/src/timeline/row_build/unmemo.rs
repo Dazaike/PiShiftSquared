@@ -59,7 +59,7 @@ fn build_turn_unmemoized_inner(
     span: TurnSpan,
     row: &TurnRow,
     detail: &Detail,
-    (script_diffs, flatten_cm): (bool, bool),
+    (script_diffs, flatten_cm, thought_popups): (bool, bool, bool),
     hooks: &UnmemoHooks<'_>,
 ) -> El {
     let TurnSpan { start, end, .. } = span;
@@ -124,7 +124,7 @@ fn build_turn_unmemoized_inner(
         }
         TurnRowKind::Thought { thinking, group } => {
             if let Some((_, steps)) = steps_through_last(t, start, group, script_diffs) {
-                let default_open = detail.expanded(Category::Thinking) || crate::turns::writing_thought(&steps, live);
+                let default_open = detail.expanded(Category::Thinking) || crate::turns::writing_thought(&steps, live && thought_popups);
                 let expanded = (hooks.expanded)();
                 let (open, shutting, settled_open) = match steps.first() {
                     Some(Step::Thought { msg, index, .. }) => {
@@ -261,7 +261,7 @@ pub(super) fn build_turn_unmemoized<S: TimelineHost>(
         span,
         row,
         &detail,
-        (script_diffs, flatten_cm),
+        (script_diffs, flatten_cm, s.thought_popups()),
         &UnmemoHooks {
             expanded: &|| s.expanded(),
             resolve_plan: &|group, live, after, mounted| {
