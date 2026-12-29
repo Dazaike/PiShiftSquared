@@ -1,0 +1,123 @@
+name: Release
+
+# A v* tag builds Windows and Linux and publishes the release. Run by hand, it only builds.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest supported Ubuntu runner, so the exe runs with the oldest glibc (2.35).
+        os: [ubuntu-22.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      # Before the long build, what would stop the publish after it.
+      - name: Tag matches the version and has notes
+        if: github.ref_type == 'tag'
+        run: |
+          grep -qF "\"version\": \"${GITHUB_REF_NAME#v}\"" package.json ||
+            { echo "::error::package.json is not at $GITHUB_REF_NAME"; exit 1; }
+          grep -qF "## [$GITHUB_REF_NAME]" CHANGELOG.md ||
+            { echo "::error::CHANGELOG.md has no notes for $GITHUB_REF_NAME"; exit 1; }
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Bridge checks
+        run: |
+          bun install --frozen-lockfile
+          bun run typecheck
+          bun run test
+
+      - name: System packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends lld pkg-config libasound2-dev libfontconfig1-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libx11-xcb-dev libxcb1-dev \
+            libdbus-1-dev libvulkan-dev
+
+      - name: Rust toolchain
+        working-directory: app
+        run: rustup toolchain install
+
+      # A tag's run can read only the default branch's cache, so only that one is worth saving.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Build
+        working-directory: app
+        run: |
+          # Committed from Windows, which keeps no executable bit.
+          chmod +x apps/desktop/scripts/link-order-linux.sh
+          cargo build --profile release-thin -p PiShiftSquared --no-default-features --features embed-plugins,knobs
+
+      # The web app paired phones open is not rebuilt: it comes from the latest release.
+      - name: Web app for paired phones
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --pattern '*-windows-x64.zip' --output windows.zip
+          unzip -q windows.zip 'PiShiftSquared/webchat/ui-dist/*' -d released
+          mv released/PiShiftSquared/webchat/ui-dist webchat/ui-dist
+
+      - name: Package
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then strip --strip-unneeded app/target/release-thin/PiShiftSquared; fi
+          python installer/package.py
+          dist/PiShiftSquared/PiShiftSquared --version
+
+      - name: Setup exe
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          .\installer\build-setup.ps1 -Zip "$PWD\dist\PiShiftSquared-$version-windows-x64.zip" -Out "$PWD\dist\PiShiftSquared-$version-Setup.exe"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PiShiftSquared-${{ runner.os }}
+          path: |
+            dist/*.zip
+            dist/*-Setup.exe
+            dist/*.tar.gz
+          compression-level: 0
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The version's part of the changelog, without its heading.
+          awk -v head="## [$GITHUB_REF_NAME]" 'index($0, head) == 1 { found = 1; next } /^## \[/ { found = 0 } found' CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md
