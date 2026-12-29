@@ -4,7 +4,7 @@
  * they are edited in the web UI.
  */
 
-import { queryOmpUsage } from "../src/main/omp-data";
+import { queryNanoGptBalance, queryOmpUsage } from "../src/main/omp-data";
 import { DEFAULT_PERSISTED_SETTINGS } from "../src/shared/defaults";
 import type { ProviderLimit, ProviderUsageReport } from "../src/shared/ipc";
 import {
@@ -45,10 +45,19 @@ export interface UsageSection {
   }[];
 }
 
+/** Prepaid money left with a provider, which has no quota to fill. */
+export interface UsageBalance {
+  provider: string;
+  usd: number;
+  title: string;
+}
+
 export interface UsageState {
   settings: UsageTrackerSettings;
   /** What the strip draws. */
   strip: UsageItem[];
+  /** Drawn after the strip's quotas. */
+  balances: UsageBalance[];
   /** Every available quota, for the settings page. */
   quotas: UsageItem[];
   /** Every account uncombined, in PiShift's order, for the Usage tab. */
@@ -93,6 +102,7 @@ export function usageState(
   reports: ProviderUsageReport[],
   updatedAt: number,
   error?: string,
+  balances: UsageBalance[] = [],
 ): UsageState {
   const effective = settings.combineAccounts
     ? buildCombinedReports(reports, settings.combineAccountsMax ?? 200)
@@ -157,7 +167,7 @@ export function usageState(
       };
     }),
   }));
-  return { settings, strip, quotas, sections, updatedAt, error };
+  return { settings, strip, balances: settings.enabled ? balances : [], quotas, sections, updatedAt, error };
 }
 
 export interface UsageSettingsStore {
@@ -168,6 +178,7 @@ export interface UsageSettingsStore {
 
 export class Usage {
   private reports: ProviderUsageReport[] = [];
+  private balances: UsageBalance[] = [];
   private updatedAt = 0;
   private error?: string;
   private inFlight?: Promise<void>;
@@ -189,12 +200,22 @@ export class Usage {
     const age = Date.now() - this.updatedAt;
     const stale = !this.updatedAt || (settings.refreshIntervalMs !== null && age >= settings.refreshIntervalMs);
     if (force || stale) await this.refresh();
-    return usageState(settings, this.reports, this.updatedAt, this.error);
+    return usageState(settings, this.reports, this.updatedAt, this.error, this.balances);
   }
 
   private refresh(): Promise<void> {
-    this.inFlight ??= queryOmpUsage()
-      .then((reports) => {
+    const balance = queryNanoGptBalance().then(
+      (found) => {
+        const spendable = found?.spendable === undefined ? "" : ` · $${found.spendable.toFixed(2)} spendable`;
+        this.balances = found
+          ? [{ provider: "nanogpt", usd: found.usd, title: `NanoGPT balance $${found.usd.toFixed(2)}${spendable}` }]
+          : [];
+      },
+      // NanoGPT can't be asked right now; keep the last figure.
+      () => {},
+    );
+    this.inFlight ??= Promise.all([queryOmpUsage(), balance])
+      .then(([reports]) => {
         // omp answers nothing when the query fails; keep the last figures.
         if (reports.some((report) => report.limits.length)) {
           this.reports = reports;

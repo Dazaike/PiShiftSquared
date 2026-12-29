@@ -7,7 +7,7 @@ use opencode_ui::focus::FocusExt;
 use rune::{Color, El, Icon, LineCap, LoopSpec, Shape, SurfaceFit, TextStyle, Tx, col, el, icon, row, text};
 use rune_theme_opencode::icons as ic;
 
-use super::{Art, Gauge, Item, State, Tier, USAGE, popup};
+use super::{Art, Balance, Gauge, Item, State, Tier, USAGE, popup};
 use crate::layout_state::TabLayout;
 use crate::palette::Pal;
 use crate::view::chrome;
@@ -60,7 +60,7 @@ fn strip(s: &App, p: &Pal, wide: bool) -> Option<El> {
             tx.instant();
             super::open_settings(s);
         });
-    let Some(data) = u.data.as_ref().filter(|d| d.flag("enabled") && !d.strip.is_empty()) else {
+    let Some(data) = u.data.as_ref().filter(|d| d.flag("enabled") && !(d.strip.is_empty() && d.balances.is_empty())) else {
         // Hidden, its settings stay one press away; before the bridge has answered, nothing.
         return (u.data.is_some() || u.error.is_some()).then(|| row().key("usage-strip").center_y().no_window_drag().child(gear));
     };
@@ -76,6 +76,10 @@ fn strip(s: &App, p: &Pal, wide: bool) -> Option<El> {
         }
     } else {
         items = items.children(data.strip.iter().enumerate().map(|(i, it)| item(i, it)));
+    }
+    let balances = data.balances.iter().enumerate();
+    if !wide {
+        items = items.children(balances.clone().map(|(i, b)| balance_cell(p, i, b)));
     }
     let label = u.error.as_deref().or(data.error.as_deref()).unwrap_or("Refresh provider quotas");
     let mut glyph = icon(&ic::REFRESH, 12.0).color(p.muted);
@@ -100,7 +104,8 @@ fn strip(s: &App, p: &Pal, wide: bool) -> Option<El> {
             .child(refresh)
             .child(gear);
         let lines = data.strip.iter().enumerate().map(|(i, it)| line(u, p, i, it, percent));
-        let dock = col().key(popup::ANCHOR).w_full().mt(8.0).no_window_drag().child(header).children(lines);
+        let money = balances.map(|(i, b)| balance_line(p, i, b));
+        let dock = col().key(popup::ANCHOR).w_full().mt(8.0).no_window_drag().child(header).children(lines).children(money);
         // Over the popup's scrim, so a press on another row switches to it.
         return Some(if u.open.is_some() { dock.raise() } else { dock });
     }
@@ -114,6 +119,38 @@ fn strip(s: &App, p: &Pal, wide: bool) -> Option<El> {
             .child(refresh)
             .child(gear),
     )
+}
+
+/// A balance in the titlebar or header: the provider's mark and the money left.
+fn balance_cell(p: &Pal, at: usize, b: &Balance) -> El {
+    row()
+        .key(format!("usage-balance-{at}"))
+        .role("img")
+        .label(b.title.clone())
+        .help(b.title.clone())
+        .h(24.0)
+        .px(6.0)
+        .gap(5.0)
+        .center_y()
+        .child(icon(mark(&b.provider), 12.0).color(p.text))
+        .child(text(format!("${:.2}", b.usd)).font(PERCENT).color(p.faint).a11y_hidden())
+}
+
+/// A balance's row in the sidebar, under the quota rows.
+fn balance_line(p: &Pal, at: usize, b: &Balance) -> El {
+    row()
+        .key(format!("usage-balance-{at}"))
+        .role("img")
+        .label(b.title.clone())
+        .help(b.title.clone())
+        .w_full()
+        .h(24.0)
+        .px(8.0)
+        .gap(8.0)
+        .center_y()
+        .child(icon(mark(&b.provider), 14.0).color(p.text))
+        .child(text("Balance").font(ROW).color(p.faint).grow(1.0).a11y_hidden())
+        .child(text(format!("${:.2}", b.usd)).font(PERCENT).color(p.faint).a11y_hidden())
 }
 
 /// A provider's row in the sidebar: its mark, how much is used, and a bar across the rest.
@@ -221,7 +258,8 @@ pub(super) fn provider_icon(u: &State, p: &Pal, it: &Item, size: f32) -> El {
 
 /// The mark of `provider`, or of the family its id starts with (`openai-codex`: `openai`).
 fn mark(provider: &str) -> &'static Icon {
-    let mut id = provider;
+    // omp's id for NanoGPT has no hyphen; the mark's does.
+    let mut id = if provider == "nanogpt" { "nano-gpt" } else { provider };
     loop {
         if let Some(mark) = opencode_ui::provider_mark::named(id) {
             return mark;

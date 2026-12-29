@@ -239,6 +239,30 @@ export async function queryOmpUsage(): Promise<ProviderUsageReport[]> {
   return promise;
 }
 
+/**
+ * NanoGPT's prepaid balance, which `omp usage` does not report. Asked with the key omp holds; null
+ * when it holds none, and throws when NanoGPT can't be asked.
+ */
+export async function queryNanoGptBalance(): Promise<{ usd: number; spendable?: number } | null> {
+  const { promise, resolve } = Promise.withResolvers<string>();
+  execFile(resolveOmpPath(), ["token", "nanogpt"], { timeout: 10000, windowsHide: true }, (err, stdout) =>
+    resolve(err ? "" : stdout.trim()),
+  );
+  const key = await promise;
+  if (!key) return null;
+
+  const response = await fetch("https://nano-gpt.com/api/check-balance", {
+    method: "POST",
+    headers: { "x-api-key": key },
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok) throw new Error(`NanoGPT balance: HTTP ${response.status}`);
+  const body = (await response.json()) as { usd_balance?: string; usd_spendable_balance?: number };
+  const usd = Number(body.usd_balance);
+  if (!Number.isFinite(usd)) throw new Error("NanoGPT balance: no usd_balance in the reply");
+  return { usd, spendable: body.usd_spendable_balance };
+}
+
 export function loadDatabaseStats(): ProviderUsageStat[] {
   const dbPath = join(OMP_DIR, "stats.db");
   if (!existsSync(dbPath)) return [];

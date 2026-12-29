@@ -108,6 +108,14 @@ struct Limit {
     resets_in: Option<String>,
 }
 
+/// Prepaid money left with a provider, which has no quota to fill.
+#[derive(Debug, PartialEq, Deserialize)]
+struct Balance {
+    provider: String,
+    usd: f64,
+    title: String,
+}
+
 #[derive(Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Data {
@@ -115,6 +123,8 @@ struct Data {
     settings: Map<String, Value>,
     #[serde(default)]
     strip: Vec<Item>,
+    #[serde(default)]
+    balances: Vec<Balance>,
     #[serde(default)]
     quotas: Vec<Item>,
     #[serde(default)]
