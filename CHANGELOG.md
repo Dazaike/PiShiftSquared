@@ -1,5 +1,15 @@
 # Changelog
 
+## [v2.0.8] - 2026-12-28
+
+### Added
+- Your NanoGPT balance, shown with the usage strip. It appears when omp holds a NanoGPT key. (`b66656d`)
+
+### Fixed
+- Claude's reply no longer ends up inside the thinking box. (`eb20cc9`)
+- Hide thought popups now also keeps thinking closed for models that stream it as they think, such as DeepSeek. Press the Thinking row to read it. (`cb80634`)
+- A message you steer with Enter no longer vanishes from the chat. (`2f973cf`)
+
 ## [v2.0.7] - 2026-12-28
 
 ### Added
