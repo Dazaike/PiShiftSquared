@@ -1,5 +1,11 @@
 # Changelog
 
+## [v2.0.9] - 2026-12-29
+
+### Added
+- A preview build for x64 Linux (Ubuntu 22.04 or newer): extract the .tar.gz and run `./PiShiftSquared.sh`. It has no app update button, menu entry or admin restart. (`0458800`)
+- On Linux, the Processes tab lists what each chat is running, and closing the app stops it. (`0458800`)
+
 ## [v2.0.8] - 2026-12-28
 
 ### Added

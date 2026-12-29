@@ -6,7 +6,7 @@
 
 This is the new and improved PiShift, now called PiShift². It was originally [PiShift](https://github.com/Dazaike/pishift), a terminal app in an Electron costume. We took the costume off and set it on fire. What is left is a native Rust window that does not ship a web browser to draw some text.
 
-PiShift² is a Windows desktop app for the [omp](https://github.com/can1357/oh-my-pi) coding agent. A small local bridge (TypeScript, run by Bun) talks to omp. Version 2.0.8.
+PiShift² is a desktop app for the [omp](https://github.com/can1357/oh-my-pi) coding agent, on Windows and, as a preview, on Linux. A small local bridge (TypeScript, run by Bun) talks to omp. Version 2.0.9.
 
 ## What it does
 
@@ -25,7 +25,7 @@ PiShift² is a Windows desktop app for the [omp](https://github.com/can1357/oh-m
 
 `read this before opening an issue`
 
-- Windows 10 or 11, 64-bit.
+- Windows 10 or 11, 64-bit. Linux has [its own section](#linux-preview).
 - omp, signed in to a model provider. Tested with 19.8.14.
 - [Bun](https://bun.sh). Tested with 1.4.
 
@@ -33,18 +33,18 @@ PiShift² is a Windows desktop app for the [omp](https://github.com/can1357/oh-m
 
 `idiot-proof`
 
-1. Download `PiShiftSquared-2.0.8-Setup.exe` from the latest release.
+1. Download `PiShiftSquared-2.0.9-Setup.exe` from the latest release.
 2. Run it. It installs for your user, adds a PiShift² shortcut and opens the app.
 
 The setup is not signed, so Windows may ask if you are sure. You are.
 
-Allergic to installers? Take `PiShiftSquared-2.0.8-windows-x64.zip`, extract it and double-click `PiShiftSquared.cmd`. Not the `.exe` inside. That opens the app without the bridge, and then it has nobody to talk to.
+Allergic to installers? Take `PiShiftSquared-2.0.9-windows-x64.zip`, extract it and double-click `PiShiftSquared.cmd`. Not the `.exe` inside. That opens the app without the bridge, and then it has nobody to talk to.
 
 ## Linux (preview)
 
 `no setup, no refunds`
 
-x64, glibc 2.35 or newer (Ubuntu 22.04 and later), with omp and Bun installed. Download the `PiShiftSquared-linux-x64` artifact from the latest "Linux build" run under Actions, extract the `.tar.gz` and run `./PiShiftSquared.sh`. Not the binary beside it, for the same reason as on Windows. There is no app update button, menu entry or admin restart on Linux.
+x64, glibc 2.35 or newer (Ubuntu 22.04 and later), with omp and Bun installed. Download `PiShiftSquared-2.0.9-linux-x64.tar.gz` from the latest release, extract it and run `./PiShiftSquared.sh` in the `PiShiftSquared` folder. Not the binary beside it, for the same reason as on Windows. There is no app update button, menu entry or admin restart on Linux.
 
 ## Build it yourself
 
