@@ -60,6 +60,7 @@ jobs:
         with:
           workspaces: app
           save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
 
       - name: Build
         working-directory: app
@@ -74,7 +75,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release download --pattern '*-windows-x64.zip' --output windows.zip
-          unzip -q windows.zip 'PiShiftSquared/webchat/ui-dist/*' -d released
+          python -m zipfile -e windows.zip released  # Windows' Git bash has no unzip.
           mv released/PiShiftSquared/webchat/ui-dist webchat/ui-dist
 
       - name: Package
