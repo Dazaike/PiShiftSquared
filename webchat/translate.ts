@@ -312,8 +312,15 @@ export class Translator {
       }
       case "text_end":
       case "thinking_end": {
-        const block = step.blocks.get(index);
-        if (block) this.closeBlock(step, block, event.content);
+        let block = step.blocks.get(index);
+        if (!block) return;
+        // omp learns that a thought is narration, the reply itself, only from the signature that
+        // ends it. The thought is left blank, which the app doesn't draw, and the words become text.
+        if (block.kind === "reasoning" && started?.narration) {
+          this.closeBlock(step, block, "");
+          block = this.openBlock(step, index, "text");
+        }
+        this.closeBlock(step, block, event.content);
         return;
       }
       case "toolcall_start":
