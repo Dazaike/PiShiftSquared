@@ -396,6 +396,8 @@ test("sending a queued message now cuts the turn and delivers it", async () => {
   await eventOf(id, "session.execution.succeeded");
   expect(ompCommands().filter((command) => command.type === "abort_and_deliver_queue").length).toBe(before + 1);
   expect(await inboxOf(id)).toEqual([]);
+  // It moved into the chat rather than being dropped.
+  expect(events.filter((event) => event.type === "session.inbox.delivered" && sessionOf(event) === id)).toHaveLength(2);
 });
 
 test("a subagent is a child chat that takes prompts and a model of its own", async () => {

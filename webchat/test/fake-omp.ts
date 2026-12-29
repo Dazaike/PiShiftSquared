@@ -266,13 +266,14 @@ function handle(command: Frame): void {
       return endHeld();
     case "abort_and_deliver_queue": {
       reply({ aborted: true });
+      // As omp does: the cut turn's "aborted" covers the queued messages, before they are taken up.
+      if (held) result(held, "aborted");
+      for (const prompt of queued) result(prompt.id, "aborted");
       for (const prompt of queued) {
         send({ type: "message_start", message: { role: "user", content: prompt.message } });
         step([{ type: "text", text: "Read." }], "stop");
       }
       send({ type: "agent_end", isTerminal: true, messages: [] });
-      for (const prompt of queued) result(prompt.id, "completed");
-      if (held) result(held, "completed");
       queued = [];
       held = undefined;
       return;

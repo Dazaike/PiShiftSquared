@@ -72,7 +72,7 @@ interface PendingPrompt {
   sent: boolean;
   /** The omp queue it went to, where cancelling it has to look. */
   queue?: "steering" | "followUp";
-  /** The running reply was cut short for it. */
+  /** The running reply was cut short so that omp takes this up now. */
   forced?: boolean;
 }
 
@@ -463,7 +463,8 @@ export class LiveSession {
         } else if (frame.agentInvoked === false) this.completeLocal(frame.id!);
         else {
           this.prompts.delete(frame.id!);
-          if (frame.status === "aborted" && pending) {
+          // omp calls a message it is about to deliver "aborted", after the turn it cut for it.
+          if (frame.status === "aborted" && pending && !prompt.forced) {
             this.context.store.publish("session.inbox.cancelled", { sessionID: this.record.id, inboxID: prompt.inboxID });
           }
         }
@@ -798,14 +799,16 @@ export class LiveSession {
     const omp = this.omp;
     // Enter pressed again before omp has taken it: a second abort would cut the reply to it short.
     if (!omp || prompt.forced) return;
-    prompt.forced = true;
+    // The abort delivers everything omp has queued, not only this prompt.
+    const taken = [...this.prompts.values()].filter((ticket) => ticket.sent);
+    for (const ticket of taken) ticket.forced = true;
     this.translator.interruptRequested = true;
     this.cancelDialogs();
     const data = await omp.request<{ aborted?: boolean }>({ type: "abort_and_deliver_queue" });
     if (data.aborted) return;
     // Nothing was streaming, so there is no interrupt to report.
     this.translator.interruptRequested = false;
-    prompt.forced = false;
+    for (const ticket of taken) ticket.forced = false;
   }
 
   /**
