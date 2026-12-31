@@ -154,6 +154,8 @@ pub struct Settings {
     pub chat_width: u16,
     /// The short lines beside the chat that jump to a prompt (PiShift, `messageLines`).
     pub message_lines: bool,
+    /// Preferences › Timeline › Changed files: the card listing what a run changed (`changedFiles`).
+    pub changed_files: bool,
     pub background_activity: BackgroundActivity,
     pub wrap_code_blocks: bool,
     /// Preferences › Timeline › Scroll to bottom on submit (Rune's own `scrollToBottomOnSubmit`).
@@ -212,6 +214,7 @@ impl Default for Settings {
             timeline_detail: opencode_runtime::detail::Detail::default(),
             chat_width: CHAT_WIDTH_DEFAULT,
             message_lines: true,
+            changed_files: true,
             background_activity: BackgroundActivity::default(),
             wrap_code_blocks: false,
             scroll_to_bottom_on_submit: true,
@@ -239,7 +242,7 @@ impl Settings {
     }
 
     fn to_json_base(&self) -> Value {
-        let mut m = Map::with_capacity(34);
+        let mut m = Map::with_capacity(35);
         m.insert("appearance".into(), json!(self.scheme.name()));
         m.insert("foldUserMessages".into(), json!(self.fold_user));
         m.insert("shellLogPanel".into(), json!(self.shell_log_panel));
@@ -271,6 +274,7 @@ impl Settings {
         m.insert("timelineDetail".into(), self.timeline_detail.to_json());
         m.insert("chatWidth".into(), json!(self.chat_width));
         m.insert("messageLines".into(), json!(self.message_lines));
+        m.insert("changedFiles".into(), json!(self.changed_files));
         m.insert("backgroundActivity".into(), json!(self.background_activity.name()));
         m.insert("wrapCodeBlocks".into(), json!(self.wrap_code_blocks));
         m.insert("scrollToBottomOnSubmit".into(), json!(self.scroll_to_bottom_on_submit));
@@ -351,6 +355,7 @@ impl Settings {
             timeline_detail: opencode_runtime::detail::Detail::from_json(&v["timelineDetail"]),
             chat_width: chat_width(v),
             message_lines: v["messageLines"].as_bool().unwrap_or(d.message_lines),
+            changed_files: v["changedFiles"].as_bool().unwrap_or(d.changed_files),
             background_activity: BackgroundActivity::parse(v["backgroundActivity"].as_str()),
             wrap_code_blocks: v["wrapCodeBlocks"].as_bool().unwrap_or(false),
             scroll_to_bottom_on_submit: v["scrollToBottomOnSubmit"].as_bool().unwrap_or(d.scroll_to_bottom_on_submit),

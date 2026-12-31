@@ -192,7 +192,7 @@ impl session_view::TimelineHost for App {
         self.kernel.slots.get_mut(&CODE_WRAP).set(sid.as_deref(), key, value);
     }
     fn turn_diffs(&self) -> bool {
-        true
+        self.settings.changed_files
     }
     fn change_actions(&self, p: &crate::palette::Pal, session: &str, file: &str, patch: &str) -> Option<rune::El> {
         crate::surfaces::changes::actions(self, p, session, file, patch)
