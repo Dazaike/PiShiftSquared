@@ -256,8 +256,6 @@ export class LiveSession {
         TERMINAL_EXTENSION,
         "--extension",
         SHELL_EXTENSION,
-        "--skill",
-        PREVIEW_SKILL,
         ...args,
       ],
       cwd: this.record.directory,
@@ -1074,7 +1072,6 @@ const ELEVATE = fileURLToPath(new URL("./elevate.ts", import.meta.url));
 const JOBS_EXTENSION = fileURLToPath(new URL("./omp-jobs.ts", import.meta.url));
 const AGENTS_EXTENSION = fileURLToPath(new URL("./omp-agents.ts", import.meta.url));
 const SESSION_EXTENSION = fileURLToPath(new URL("./omp-session.ts", import.meta.url));
-const PREVIEW_SKILL = fileURLToPath(new URL("./skills/pishift-preview", import.meta.url));
 const COMMAND_REPLIES: ReadonlySet<string> = new Set(["webchat.agent", "webchat.revert", "webchat.note", "webchat.handoff"]);
 const REVERT_EXTENSION = fileURLToPath(new URL("./omp-revert.ts", import.meta.url));
 const TERMINAL_EXTENSION = fileURLToPath(new URL("./omp-terminal.ts", import.meta.url));
