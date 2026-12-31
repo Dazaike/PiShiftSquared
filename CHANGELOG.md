@@ -1,5 +1,13 @@
 # Changelog
 
+## [v2.0.10] - 2026-12-31
+
+### Added
+- A Changed files switch in Settings → General → Timeline. It is on by default; turn it off to hide the card under a reply that lists the files a run changed. (`1b91947`)
+
+### Removed
+- PiShift² no longer gives omp its `pishift-preview` skill. (`6364f09`)
+
 ## [v2.0.9] - 2026-12-29
 
 ### Added
