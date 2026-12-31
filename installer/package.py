@@ -49,7 +49,6 @@ shutil.copytree(os.path.join(release, "i18n"), os.path.join(out, "i18n"))
 for path in glob.glob(os.path.join(root, "webchat", "*")):
     if os.path.isfile(path) and not path.endswith(".test.ts"):
         shutil.copy(path, os.path.join(out, "webchat"))
-shutil.copytree(os.path.join(root, "webchat", "skills"), os.path.join(out, "webchat", "skills"))
 # The bridge gzips as it serves, and a phone on plain HTTP never asks for Brotli.
 shutil.copytree(web, os.path.join(out, "webchat", "ui-dist"), copy_function=pack, ignore=shutil.ignore_patterns("*.br"))
 shutil.copytree(os.path.join(root, "src"), os.path.join(out, "src"))
